@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Glon Worlds</title>
 <meta name="theme-color" content="#10161d">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -146,6 +146,9 @@ const registerEl = document.getElementById("register");
 const regUserEl = document.getElementById("reg-username");
 const regDisplayEl = document.getElementById("reg-display");
 const regInviteEl = document.getElementById("reg-invite");
+const regInviteParam = typeof location !== "undefined" && location.search
+  ? new URLSearchParams(location.search).get("invite") : null;
+if (regInviteParam) regInviteEl.value = regInviteParam;
 const regPassEl = document.getElementById("reg-password");
 const regBtn = document.getElementById("register-button");
 const replyBannerEl = document.getElementById("reply-banner");
@@ -377,6 +380,8 @@ async function openAdmin() {
   addMemberFormEl.hidden = currentGroup === DEFAULT_GROUP;
   archiveGroupEl.hidden = currentGroup === DEFAULT_GROUP || currentGroupInfo.archived;
   await loadMembers();
+  if (typeof loadAdminUsers === "function") await loadAdminUsers();
+  if (typeof loadInvites === "function") await loadInvites();
   newGroupNameEl.focus();
 }
 
@@ -459,24 +464,6 @@ async function createGroup() {
     adminHintEl.textContent = String(e.message || e);
   } finally {
     createGroupBtn.disabled = false;
-  }
-}
-
-async function addMember() {
-  const username = memberUsernameEl.value.trim();
-  if (!username) return;
-  addMemberBtn.disabled = true;
-  adminHintEl.hidden = false;
-  adminHintEl.textContent = "Adding member…";
-  try {
-    await groupPost({ action: "add", group: currentGroup, username });
-    memberUsernameEl.value = "";
-    adminHintEl.textContent = "Member added.";
-    await loadMembers();
-  } catch (e) {
-    adminHintEl.textContent = String(e.message || e);
-  } finally {
-    addMemberBtn.disabled = false;
   }
 }
 
@@ -1568,7 +1555,7 @@ async function fetchPage(after, limit, group) {
   const url = `/api/messages?group=${encodeURIComponent(slug)}` +
               `&after=${encodeURIComponent(String(after))}` +
               `&limit=${encodeURIComponent(String(limit))}`;
-  const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+  const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw await parseError(res);
   const data = await res.json();
   if (!Array.isArray(data.messages)) throw new Error("Malformed message page.");
@@ -1579,7 +1566,7 @@ async function fetchLatest(limit, group) {
   const slug = group || currentGroup;
   const url = `/api/messages?group=${encodeURIComponent(slug)}` +
               `&latest=1&limit=${encodeURIComponent(String(limit))}`;
-  const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+  const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw await parseError(res);
   const data = await res.json();
   if (!Array.isArray(data.messages)) throw new Error("Malformed message page.");
@@ -1722,6 +1709,11 @@ async function doLogin(username, password) {
 
 async function doRegister(username, displayName, password) {
   if (authBusy) return;
+  const normalizedUsername = String(username || "").trim();
+  if (!normalizedUsername) {
+    status("Username is required.", "error");
+    return;
+  }
   setAuthBusy(true);
   status("Creating account…");
   try {
@@ -1729,15 +1721,15 @@ async function doRegister(username, displayName, password) {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        username, password,
+        username: normalizedUsername, password,
         invite: regInviteEl.value,
-        display_name: displayName.length ? displayName : username
+        display_name: displayName.length ? displayName : normalizedUsername
       })
     });
     if (!res.ok) throw await parseError(res);
     await res.json();
     registerEl.reset();
-    loginUserEl.value = username;
+    loginUserEl.value = normalizedUsername;
     loginPassEl.focus();
     status("Account created. Sign in to continue.", "success");
   } catch (e) {
@@ -1941,7 +1933,7 @@ async function send() {
 }
 
 olderEl.addEventListener("click", older);
-refreshEl.addEventListener("click", refresh);
+refreshEl.addEventListener("click", () => refresh());
 replyCancelEl.addEventListener("click", clearReply);
 groupNewEl.addEventListener("click", openAdmin);
 groupManageEl.addEventListener("click", openAdmin);
@@ -1955,7 +1947,7 @@ createGroupFormEl.addEventListener("submit", (ev) => {
 });
 addMemberFormEl.addEventListener("submit", (ev) => {
   ev.preventDefault();
-  addMember();
+  if (typeof addMember === "function") addMember();
 });
 archiveGroupEl.addEventListener("click", archiveCurrent);
 document.addEventListener("keydown", (ev) => {
@@ -2000,5 +1992,6 @@ window.addEventListener("beforeunload", () => {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
 });
 </script>
+<script src="/app-admin.js"></script>
 </body>
 </html>
