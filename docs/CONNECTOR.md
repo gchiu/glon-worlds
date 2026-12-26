@@ -141,7 +141,10 @@ Streamable HTTP, stateless, `POST /mcp` only, JSON answers. Protocol versions
 - A message has at most 1,024 bytes, as in the browser. One full of quotes and
   backslashes takes about 1.3 seconds to send (0.8 in the browser), and others
   wait meanwhile.
-- A request with more than 48 headers is refused with 431.
+- A request with more than 48 headers is refused with 431 and the text `too many
+  request headers`; it never reaches the application. The limit was 16. The
+  higher limit costs 163,840 bytes (160 KiB) of memory, reserved once at start
+  (details in `GLON-ARCHITECTURE-MEMORY.md`).
 
 ## Tested
 
