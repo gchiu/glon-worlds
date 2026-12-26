@@ -1,0 +1,76 @@
+diff --git a/glon_http.c b/glon_http.c
+index cf1802d5570073e784ec21a361d98d97269d2137..dfb28319b9a8bd6cec0d9c1d446a4a74a652b608 100644
+--- a/glon_http.c
++++ b/glon_http.c
+@@ -1241,6 +1241,11 @@ static int http_begin_request(struct mg_connection *conn) {
+         return http_send_text(conn, 414, "text/plain; charset=utf-8",
+                               "URI or query too long") == 0 ? 414 : 500;
+     }
++    if (ri->num_headers > (int)GLON_HTTP_MAX_REQUEST_HEADERS) {
++        http.rejected++;
++        return http_send_text(conn, 431, "text/plain; charset=utf-8",
++                              "too many request headers") == 0 ? 431 : 500;
++    }
+     /* M5: dedicated bounded binary upload; checked before the ordinary
+      * body cap, only for the exact endpoint prefix.  The body never becomes
+      * a Glon STRING!. */
+diff --git a/glon_http.h b/glon_http.h
+index 042e2824500ae8567b616697657dccbed6f7928d..0368cefa46f6a692565ec48bbc05a6d01a6bb2e9 100644
+--- a/glon_http.h
++++ b/glon_http.h
+@@ -46,7 +46,11 @@
+ #define GLON_HTTP_MAX_HEADERS 8u
+ #define GLON_HTTP_HEADER_NAME_CAP 64u
+ #define GLON_HTTP_HEADER_VALUE_CAP 256u
+-#define GLON_HTTP_MAX_REQUEST_HEADERS 16u
++/* A browser sends up to about 20 headers, and a proxy adds its own.  A request
++ * with more than this is refused with 431: a header is never dropped, because
++ * the application decides on headers that are absent.  Must be less than
++ * MG_MAX_HEADERS (64), where CivetWeb itself stops reading. */
++#define GLON_HTTP_MAX_REQUEST_HEADERS 48u
+ #define GLON_HTTP_MAX_THREADS 32u
+ #define GLON_HTTP_MAX_BRIDGE_REQUESTS 16u
+ 
+diff --git a/modules/http.glon b/modules/http.glon
+index d86234ee53a5d4eb4600124d6dd292ab924558b4..a0bafc5f9ae533420a15772d495c035a04f1e789 100644
+--- a/modules/http.glon
++++ b/modules/http.glon
+@@ -122,26 +122,23 @@ http/ci-eq: func [a b] [
+     either = s/length a s/length b [ http/ci-loop a b 0 ] [ 0 ]
+ ]
+ http/ci-loop: func [a b i] [
+-    either >= i s/length a [
+-        1
+-    ] [
+-        either = http/lower s/at a i http/lower s/at b i [
+-            http/ci-loop a b + i 1
+-        ] [
+-            0
+-        ]
++    same: 1
++    loop/while [ either same [ < i s/length a ] [ 0 ] ] [
++        same: = http/lower s/at a i http/lower s/at b i
++        i: + i 1
+     ]
++    same
+ ]
++;; Loops, not recursion: a request's task has a small stack.
+ http/header-scan: func [headers name i] [
+-    either < i block-len headers [
++    found: none
++    loop/while [ < i block-len headers ] [
+         either http/ci-eq block-at headers i name [
+-            block-at headers + i 1
+-        ] [
+-            http/header-scan headers name + i 2
+-        ]
+-    ] [
+-        none
++            found: block-at headers + i 1
++            i: block-len headers
++        ] [ i: + i 2 ]
+     ]
++    found
+ ]
+ http/header: func [request name] [
+     http/header-scan http/request-field request 5 name 0
