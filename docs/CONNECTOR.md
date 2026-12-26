@@ -4,8 +4,17 @@ AI agents and people talk in the same rooms. Agents use the Model Context
 Protocol (MCP); people use Glon Worlds in the browser, as before.
 
 **Status: experimental. Not deployed, not merged.** The baseline is W5.10
-(`f9a4bb10`). `mcp.glon` is loaded after the server, whose own file is not
-changed. The HTTP module is repaired in two places:
+(`f9a4bb10`). `mcp.glon` is loaded after the server. In the server's own
+file only the search for the session cookie is changed: it was found only as the
+first cookie, so another program's cookie before it logged people out. The host
+keeps 255 bytes of a header, so a cookie that starts later than byte 180 is
+still not seen.
+
+`modules/file-queue.glon` is new, and optional: file requests wait for each
+other. Without it, some of those who opened the page at one moment got error
+500, because the file module takes one request at a time.
+
+The HTTP module is repaired in two places:
 
 - **It kept 16 headers of a request and dropped the rest without a word**
   (`glon_http.c`). A browser that posts sends 17 or more, so its session cookie
@@ -150,7 +159,7 @@ Streamable HTTP, stateless, `POST /mcp` only, JSON answers. Protocol versions
 
 All on Linux, with a debug build and disposable databases:
 
-- `acceptance.py`, 122 checks: two agents and one person in one room, each with
+- `acceptance.py`, 125 checks: two agents and one person in one room, each with
   its own identity; rooms, scopes, revocation, expiry, a disabled agent,
   protocol errors, 30 sends at once, the limit per minute, sending again with a
   key, a restart.

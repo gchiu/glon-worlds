@@ -496,12 +496,30 @@ gw/auth-local-bootstrap?: func [request] [
     ] [ 0 ]
 ]
 gw/auth-hex: func [s] [ sec/hex s ]
+;; The session cookie may stand anywhere among the cookies of other programs on
+;; this host.  Only a cookie of exactly this name counts, and the first one.
+;; The host keeps 255 bytes of the header, so one that starts later is not seen.
 gw/auth-cookie-token: func [request] [
     h: http/header request "Cookie"
+    token: none
     either = h none [ none ] [
-        either wp/match-at? h 0 "gw_session=" [
-            either >= s/length h 75 [ s/span h 11 75 ] [ none ]
-        ] [ none ]
+        at: 0
+        loop/while [ >= at 0 ] [
+            either wp/match-at? h at "gw_session=" [
+                end: + at 75
+                either either < s/length h end [ 0 ] [
+                    either = s/length h end [ 1 ] [ = s/at h end 59 ]
+                ] [ token: s/span h + at 11 end ] [ none ]
+                at: - 0 1
+            ] [
+                at: wp/find-byte h at 59
+                either < at 0 [ none ] [
+                    at: + at 1
+                    loop/while [ either < at s/length h [ = s/at h at 32 ] [ 0 ] ] [ at: + at 1 ]
+                ]
+            ]
+        ]
+        token
     ]
 ]
 gw/auth-cookie-clear: func [request status body] [

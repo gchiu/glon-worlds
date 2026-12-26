@@ -49,6 +49,7 @@ class World:
             [GLON, "--host-bridge", "native", "--http-tasks", "--http-threads", "3", "--http-bind", "127.0.0.1",
              "--http-cert", str(CERT), "--io-root", str(self.io), "--allow-file-read", "--allow-file-write",
              "--http-timeout-ms", "30000", "--http-max-body", "4096",
+             str(ROOT / "modules/file-queue.glon"),
              str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon"), str(self.app),
              str(ROOT / "examples/glon-worlds-mcp/mcp.glon")],
             cwd=ROOT, stdout=open(self.log, "a"), stderr=subprocess.STDOUT, start_new_session=True)

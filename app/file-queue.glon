@@ -1,0 +1,50 @@
+;; modules/file-queue.glon -- file requests wait for each other.
+;;
+;; Optional; load it after modules/file.glon and before the application.  The
+;; file module takes one request at a time and raises SIN! 'io 'busy for a
+;; second.  In a server with tasks, people open the same page at one moment, so
+;; here a request waits instead, up to fileq/max of them.  The one that has
+;; waited longest starts when no callback has issued the next request, so a job
+;; of several requests is finished first.  Past fileq/max: 'busy, as before.
+;;
+;; It is a file of its own because the default 64K profile has no room for it
+;; beside a whole-file read (tests/io-file).
+[
+fileq/max: 16
+fileq/count: 0
+fileq/waiting: none     ;; [args rest], newest first
+fileq/request: :io/request
+fileq/reply: :io/reply
+
+io/request: func [op fields success failure arg] [
+    either either io/pending [ < fileq/count fileq/max ] [ 0 ] [
+        fileq/waiting: reduce [ reduce [ op fields :success :failure arg ] fileq/waiting ]
+        fileq/count: + fileq/count 1
+        none
+    ] [ fileq/request op fields :success :failure arg ]
+]
+
+fileq/next: func [] [
+    keep: none
+    xs: fileq/waiting
+    loop/while [ block-at xs 1 ] [
+        keep: reduce [ block-at xs 0 keep ]
+        xs: block-at xs 1
+    ]
+    job: block-at xs 0
+    rest: none
+    loop/while [ keep ] [
+        rest: reduce [ block-at keep 0 rest ]
+        keep: block-at keep 1
+    ]
+    fileq/waiting: rest
+    fileq/count: - fileq/count 1
+    fileq/request block-at job 0 block-at job 1 block-at job 2 block-at job 3 block-at job 4
+]
+
+io/reply: func [id status v1 v2] [
+    fileq/reply id status v1 v2
+    either either io/pending [ 0 ] [ > fileq/count 0 ] [ fileq/next ] [ none ]
+    none
+]
+]

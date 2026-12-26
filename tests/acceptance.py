@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Two agents with their own credentials and one person share a room."""
+import collections
 import concurrent.futures
 import http.client
 import json
@@ -284,6 +285,25 @@ def run(world):
     got = {n: raw(n, ("X-Glon-Client-IP", "9.9.9.9"), "POST", "/api/auth/register", eve) for n in range(5, 81, 3)}
     expect("no number of headers lets somebody register without an invitation",
            got == {n: 403 if n <= 48 else 431 for n in got} and not world.db("SELECT 1 FROM users WHERE username='eve'"), got)
+
+    # ---- the session cookie among the cookies of other programs
+    cookie = world.alice.headers["Cookie"]
+    token = cookie.split("=")[1]
+    status = lambda text: world.request("GET", "/api/messages?group=lab&latest=1", None, {"Cookie": text})[0]
+    good = [cookie, "a=1; " + cookie, "a=1;" + cookie, "a=1; b=2; c; =; " + cookie + "; d=4",
+            cookie + "; other=" + "x" * 300, "o=" + "x" * 170 + "; " + cookie]
+    got = [status(text) for text in good]
+    expect("the session is found wherever its cookie stands", got == [200] * len(good), got)
+    bad = ["xgw_session=" + token, "a=gw_session=" + token, "a=1 gw_session=" + token, cookie + "x", cookie[:-1],
+           "gw_session=" + "0" * 64 + "; " + cookie, "gw_session=; " + cookie, ";" * 200, "a=1; ", "a"]
+    got = [status(text) for text in bad]
+    expect("nothing that only looks like it is taken", got == [401] * len(bad), got)
+
+    # ---- many open the page at once: file requests wait for each other
+    with concurrent.futures.ThreadPoolExecutor(12) as pool:
+        got = list(pool.map(lambda i: world.request("GET", ("/", "/app.css")[i % 2])[:2], range(120)))
+    expect("the page and its style load for twelve at once", {(i % 2, s) for i, (s, _) in enumerate(got)} == {(0, 200), (1, 200)}
+           and len({v for _, v in got}) == 2, collections.Counter(s for s, _ in got))
 
     # ---- the worst text: a page of it must neither fail nor keep the others waiting
     four = world.agent("agent-four", ["lab", "general"])
