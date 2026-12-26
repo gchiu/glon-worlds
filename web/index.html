@@ -347,8 +347,8 @@ async function selectGroup(slug, options) {
   imageEl.value = "";
   clearAdmin();
   renderGroups();
+  setBusy(false);          // first: the message box follows it
   renderGroupChrome();
-  setBusy(false);
   renderReplyBanner();
   render({ bottom: true });
   const epoch = viewEpoch;

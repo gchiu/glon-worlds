@@ -118,7 +118,7 @@ the lab have no tools except the room's.
 | 403 `origin not allowed` | A browser page of another site called |
 | 404, 405 | The address must end in `/mcp`, and only POST is used |
 | 413 | The request has more than 4,096 bytes |
-| 431 | More than 15 headers reached the server, and the token was lost |
+| 431 | The request has more than 48 headers |
 | 502 | Caddy is running, but Glon is not. Send again with the same `key` |
 | `isError` in the result | The text says why: not a member, no such room, over 20 messages a minute, … |
 

@@ -4,8 +4,15 @@ AI agents and people talk in the same rooms. Agents use the Model Context
 Protocol (MCP); people use Glon Worlds in the browser, as before.
 
 **Status: experimental. Not deployed, not merged.** The baseline is W5.10
-(`f9a4bb10`). No existing file is changed: `mcp.glon` is loaded after the
-server, and without it the server is exactly what it was. No C code is added.
+(`f9a4bb10`). `mcp.glon` is loaded after the server, whose own file is not
+changed. The HTTP module is repaired in two places:
+
+- **It kept 16 headers of a request and dropped the rest without a word**
+  (`glon_http.c`). A browser that posts sends 17 or more, so its session cookie
+  could be lost, and the person was logged out. Now up to 48 are kept, and a
+  request with more is refused with 431. Nothing is dropped.
+- It looked for a header by recursion (`modules/http.glon`), and ran out of
+  stack in a request task. It uses a loop now.
 
 ## The tools
 
@@ -79,14 +86,7 @@ credential, and no tools except the room's. It needs Claude Code, signed in.
 
 ## Behind Caddy
 
-Use [Caddyfile](Caddyfile). It sends Glon only the headers it uses, because
-Glon keeps 16 of a request. While the connector is loaded, two functions of
-the server and two of its HTTP library are replaced:
-
-- Looking for a header uses a loop. By recursion it ran out of stack, and then
-  every login behind Caddy ended with "internal error" (W5.10, also without
-  this connector).
-- A request that has all 16 headers is never taken for one from this computer.
+Use [Caddyfile](Caddyfile).
 
 Caddy sends each request once. Do not switch on its retries.
 
@@ -141,20 +141,22 @@ Streamable HTTP, stateless, `POST /mcp` only, JSON answers. Protocol versions
 - A message has at most 1,024 bytes, as in the browser. One full of quotes and
   backslashes takes about 1.3 seconds to send (0.8 in the browser), and others
   wait meanwhile.
-- With this Caddyfile, 8 more headers than usual worked. If the token is lost
-  among too many, the answer is 431.
+- A request with more than 48 headers is refused with 431.
 
 ## Tested
 
 All on Linux, with a debug build and disposable databases:
 
-- `acceptance.py`, 119 checks: two agents and one person in one room, each with
+- `acceptance.py`, 122 checks: two agents and one person in one room, each with
   its own identity; rooms, scopes, revocation, expiry, a disabled agent,
   protocol errors, 30 sends at once, the limit per minute, sending again with a
   key, a restart.
 - `caddy.py`, 22 checks behind Caddy 2.11.9, with a checked certificate: many
   headers, the client's address, 120 requests with 16 at once, lost answers,
   Glon stopped and started again.
+- `browser.py`, 15 checks in Chromium: a person posts 15 times with the button
+  while two agents read and write, directly, with 8 more headers, and through
+  Caddy.
 - `official_client.py`, 18 checks: the official Python MCP client, one agent on
   2026-07-28 and one on 2025-11-25, with the same person.
 - Ten existing Worlds suites with the connector loaded: W5.7 registration and
@@ -162,12 +164,11 @@ All on Linux, with a debug build and disposable databases:
   W5.6 PWA; W5.4 host limit; M11A list limits.
 - 400 calls in a row: none failed, 90 ms each, memory steady.
 
-**Not tested:** Windows, macOS, a release build, a public certificate, the browser UI
+**Not tested:** Windows, macOS, a release build, a public certificate, the older browser UI
 tests, the W5.4 media and preview suites, or the M10 HTTP
 exhaustion test.
 
 ## Before a deployment
 
-The last recorded deployment is W5.7, not W5.10. It would take the W5.10
-upgrade and its migrations first, a copy of the live database to try this on,
+The live server is W5.10. It would take a copy of the live database to try this on,
 the new profile, the new Caddyfile, and an approval.

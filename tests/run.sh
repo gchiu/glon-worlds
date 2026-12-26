@@ -19,10 +19,17 @@ if [ -n "${CADDY_BIN:-$(command -v caddy || true)}" ]; then
 else
     echo "SKIPPED: caddy.py (Caddy was not found)"
 fi
+fourth=
+if node -e 'require(process.argv[1] + "/playwright")' "${PLAYWRIGHT_DIR:-/opt/node22/lib/node_modules/}" 2>/dev/null; then
+    python3 tests/glon-worlds-mcp/browser.py >"$out/browser" 2>&1 & fourth=$!
+else
+    echo "SKIPPED: browser.py (Playwright was not found; set PLAYWRIGHT_DIR)"
+fi
 code=0
 wait "$first" || code=1
 [ -z "$second" ] || wait "$second" || code=1
 [ -z "$third" ] || wait "$third" || code=1
+[ -z "$fourth" ] || wait "$fourth" || code=1
 cat "$out"/*
 rm -r "$out"
 exit $code

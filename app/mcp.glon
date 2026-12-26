@@ -432,12 +432,7 @@ mcp/serve: func [request] [
                 h: http/header request "Authorization"
                 either either = h none [ 0 ] [ either = s/length h 75 [ wp/ci-prefix? h "Bearer gwa_" ] [ 0 ] ] [
                     mcp/auth request s/span h 7 75
-                ] [
-                    ;; With 16 headers the token may be among those that were lost.
-                    either either = h none [ mcp/full? request ] [ 0 ] [
-                        gw/error request 431 "too many headers: at most 15 reach the server"
-                    ] [ mcp/deny request ]
-                ]
+                ] [ mcp/deny request ]
             ]
         ] [ gw/error request 403 "origin not allowed" ]
     ] [
@@ -557,37 +552,6 @@ set 'sec/reply func [id status v1 v2] [
     either sin? r [ raise r ] [ none ]
 ]
 
-;; Behind a proxy.  Two faults of W5.10, repaired here while this file is loaded.
-;;
-;; 1. The library looks for a header by recursion, and a request's task has a
-;;    small stack: with X-Glon-Client-IP, which the proxy adds, every login
-;;    ended with "internal error".  These do the same with loops.
-set 'http/ci-loop func [a b i] [
-    same: 1
-    loop/while [ either same [ < i s/length a ] [ 0 ] ] [
-        same: = http/lower s/at a i http/lower s/at b i
-        i: + i 1
-    ]
-    same
-]
-set 'http/header-scan func [headers name i] [
-    found: none
-    loop/while [ < i block-len headers ] [
-        either http/ci-eq block-at headers i name [
-            found: block-at headers + i 1
-            i: block-len headers
-        ] [ i: + i 2 ]
-    ]
-    found
-]
-;; 2. The host keeps 16 headers.  A request that has all 16 may have lost some,
-;;    so nothing is concluded from a header that is not there.
-mcp/full?: func [request] [ >= block-len block-at request 5 32 ]
-mcp/local?: :gw/auth-local-bootstrap?
-set 'gw/auth-local-bootstrap? func [request] [
-    either mcp/full? request [ 0 ] [ mcp/local? request ]
-]
-
 mcp/posts: :gw/invites-post
 mcp/lists: :gw/invites-list
 mcp/pages: :handle
@@ -603,10 +567,7 @@ set 'handle func [request] [
     either str-eq path "/api/agents" [
         ;; 12 and 13 are the server's actions for an administrator's POST and GET.
         gw/auth-check request either str-eq http/method request "POST" [ 12 ] [ 13 ]
-    ] [
-    either either wp/match-at? path 0 "/api/users" [ mcp/full? request ] [ 0 ] [
-        gw/error request 403 "too many headers"
-    ] [ mcp/pages request ] ] ]
+    ] [ mcp/pages request ] ]
 ]
 ;; The host works between two files, so by now the server has opened its database
 ;; and asked to listen.  Make the tables, and ask again with the handler above;

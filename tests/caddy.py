@@ -97,14 +97,13 @@ def run(world):
     # ---- many headers
     ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
     for name in ("A-Fill-%02d", "Z-Fill-%02d"):
-        got = {n: one.http(ping, {name % i: "v" for i in range(n)})[0] for n in (0, 2, 4, 6, 8, 12, 20, 60)}
-        expect("%s: up to 6 more headers work, and more give 200 or 431" % name[0],
-               all(got[n] == 200 for n in (0, 2, 4, 6)) and set(got.values()) <= {200, 431}, got)
-        print("     ", got)
+        got = {n: one.http(ping, {name % i: "v" for i in range(n)})[0] for n in (0, 8, 16, 32, 45, 60)}
+        expect("%s: 32 more headers work, 45 and 60 more are refused with 431" % name[0],
+               got == {0: 200, 8: 200, 16: 200, 32: 200, 45: 431, 60: 431}, got)
     eve = {"username": "eve", "password": "password123", "display_name": "Eve"}
     got = [world.request("POST", "/api/auth/register", eve, {"A-Fill-%02d" % i: "v" for i in range(n)})[0]
-           for n in (0, 4, 8, 12, 20)]
-    expect("nobody registers without an invitation, whatever headers they send", set(got) == {403}, got)
+           for n in range(0, 72, 3)]
+    expect("nobody registers without an invitation, whatever headers they send", set(got) == {403, 431}, got)
     got = [one.http(ping, {"User-Agent": "u" * n})[0] for n in (200, 256, 2000)]
     try:
         # Glon refuses before it has read everything, so its answer may arrive cut short.

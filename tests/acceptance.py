@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Two agents with their own credentials and one person share a room."""
 import concurrent.futures
+import http.client
+import json
 import sys
 import time
 
-from worlds import FAILS, World, expect
+from worlds import CONTEXT, FAILS, World, expect
 
 
 def main():
@@ -257,6 +259,31 @@ def run(world):
     expect("a key left behind by a stopped server is taken again", ok and not value["already_sent"] and count("lost") == 1, value)
     ok, one_time = five.call("send_message", room="lab", text="no key"); ok2, value = five.call("send_message", room="lab", text="no key")
     expect("without a key, twice is two messages", ok and ok2 and one_time["id"] != value["id"], value)
+
+    # ---- many headers: none is lost, or the request is refused
+    def raw(count, last, method="GET", path="/api/messages?group=lab&latest=1", body=None):
+        """A request with exactly count headers; last is the last of them."""
+        connection = http.client.HTTPSConnection("127.0.0.1", world.port, context=CONTEXT, timeout=30)
+        connection.putrequest(method, path, skip_accept_encoding=True)      # one header: Host
+        data = json.dumps(body).encode() if body else b""
+        fixed = [("Content-Type", "application/json"), ("Content-Length", str(len(data)))]
+        for name, value in fixed + [("X-Fill-%d" % i, "v" * 20) for i in range(count - 2 - len(fixed))] + [last]:
+            connection.putheader(name, value)
+        connection.endheaders(data)
+        status = connection.getresponse().status
+        connection.close()
+        return status
+    cookie = ("Cookie", world.alice.headers["Cookie"])
+    got = {n: raw(n, cookie) for n in (15, 16, 17, 18, 24, 32, 47, 48, 49, 63, 64, 65, 80)}
+    expect("the session cookie may be the last of up to 48 headers; more are refused",
+           got == {n: 200 if n <= 48 else 431 for n in got}, got)
+    login = {"username": "alice", "password": "password123"}
+    got = {n: raw(n, ("X-Glon-Client-IP", "9.9.9.9"), "POST", "/api/auth/login", login) for n in (5, 17, 48, 49)}
+    expect("a login through a proxy works with 48 headers", got == {5: 200, 17: 200, 48: 200, 49: 431}, got)
+    eve = {"username": "eve", "password": "password123", "display_name": "Eve"}
+    got = {n: raw(n, ("X-Glon-Client-IP", "9.9.9.9"), "POST", "/api/auth/register", eve) for n in range(5, 81, 3)}
+    expect("no number of headers lets somebody register without an invitation",
+           got == {n: 403 if n <= 48 else 431 for n in got} and not world.db("SELECT 1 FROM users WHERE username='eve'"), got)
 
     # ---- the worst text: a page of it must neither fail nor keep the others waiting
     four = world.agent("agent-four", ["lab", "general"])
