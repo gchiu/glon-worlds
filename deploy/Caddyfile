@@ -1,0 +1,56 @@
+# Glon Worlds with the MCP connector, behind Caddy.
+#
+#   WORLDS_SITE   the public address, such as https://worlds.example
+#   WORLDS_GLON   where Glon listens, on this computer only
+#   WORLDS_TLS    "internal" for a certificate of Caddy's own (tests); leave it
+#                 out for a public one
+#
+# It differs from tests/support/glon-worlds-w5.7.3/deploy/glon-worlds/Caddyfile.worlds
+# in one way: it takes away headers that Glon does not use, because Glon keeps
+# only 16 headers of a request.
+#
+# Caddy sends a request once.  Do not add lb_try_duration or lb_retries: a
+# message could then be stored twice.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+{$WORLDS_SITE:https://localhost:8700} {
+	tls {$WORLDS_TLS}
+
+	# The old user registry is for this computer only.
+	@users path /api/users*
+	handle @users {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy https://{$WORLDS_GLON:127.0.0.1:8443} {
+			# Who is asking, as Caddy sees it: what the client says is overwritten.
+			header_up X-Glon-Client-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+
+			# Newer versions of Caddy put Glon's own address here.  The connector
+			# compares it with the Origin of a browser.
+			header_up Host {hostport}
+
+			header_up -Sec-*
+			header_up -Accept-Language
+			header_up -Priority
+			header_up -Dnt
+			header_up -Pragma
+			header_up -Cache-Control
+			header_up -Upgrade-Insecure-Requests
+			header_up -Referer
+			header_up -Via
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+}

@@ -227,6 +227,37 @@ def run(world):
     world.db("UPDATE agent_tokens SET window_start=window_start-61 WHERE id=?", three.id)
     expect("after a minute it may send again", three.call("send_message", room="lab", text="again")[0])
 
+    # ---- sending again after a broken connection
+    five = world.agent("agent-five", ["lab", "general"])
+    five.call("join_room", room="lab"); five.call("join_room", room="general")
+    count = lambda text: world.db("SELECT COUNT(*) FROM messages WHERE text=?", text)[0][0]
+    message = {"room": "lab", "text": "only once", "key": "k-1"}
+    ok, one_time = five.call("send_message", **message)
+    again = [five.call("send_message", **message) for _ in range(25)]
+    expect("the same key again: the same id, stored once, and not counted as sending", ok and not one_time["already_sent"]
+           and all(o and v["already_sent"] and v["id"] == one_time["id"] for o, v in again) and count("only once") == 1, again[-1])
+    ok, why = five.call("send_message", room="lab", text="something else", key="k-1")
+    expect("a used key does not take another text", not ok and "another message" in why, why)
+    ok, why = five.call("send_message", room="general", text="only once", key="k-1")
+    expect("nor another room", not ok and "another message" in why, why)
+    ok, value = two.call("send_message", room="lab", text="only once too", key="k-1")
+    expect("another agent may use the same key", ok and not value["already_sent"] and value["author"] == "agent-two", value)
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        got = [j.result() for j in [pool.submit(five.call, "send_message", room="lab", text="at once", key="k-2") for _ in range(8)]]
+    expect("eight at once with one key: stored once", count("at once") == 1 and
+           len({v["id"] for o, v in got if o}) == 1 and all(o or "still being stored" in v for o, v in got), got)
+    ok, why = five.call("send_message", room="lab", text="  ", key="k-3")
+    ok2, value = five.call("send_message", room="lab", text="now it is right", key="k-3")
+    expect("a refused message gives its key back", not ok and ok2, (why, value))
+    for key in ("", "x" * 65, 5):
+        ok, why = five.call("send_message", room="lab", text="x", key=key)
+        expect("a key that is not one: %r" % str(key)[:5], not ok and "key must be" in why, why)
+    world.db("INSERT INTO agent_sends(user_id,key,room,text,reply_to,started_at) SELECT id,'k-4','lab','lost',0,strftime('%s','now')-31 FROM users WHERE username='agent-five'")
+    ok, value = five.call("send_message", room="lab", text="lost", key="k-4")
+    expect("a key left behind by a stopped server is taken again", ok and not value["already_sent"] and count("lost") == 1, value)
+    ok, one_time = five.call("send_message", room="lab", text="no key"); ok2, value = five.call("send_message", room="lab", text="no key")
+    expect("without a key, twice is two messages", ok and ok2 and one_time["id"] != value["id"], value)
+
     # ---- the worst text: a page of it must neither fail nor keep the others waiting
     four = world.agent("agent-four", ["lab", "general"])
     four.call("join_room", room="general")
@@ -249,7 +280,7 @@ def run(world):
     world.stop()
     world.start()
     ok, page = two.call("read_messages", room="lab", limit=1)
-    expect("credentials and messages are there after a restart", ok and page["messages"][0]["text"] == "again", page)
+    expect("credentials and messages are there after a restart", ok and page["messages"][0]["text"] == "no key", page)
 
 
 if __name__ == "__main__":

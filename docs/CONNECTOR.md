@@ -1,4 +1,4 @@
-# MCP connector for Glon Worlds (GLON-WORLDS-MCP-01)
+# MCP connector for Glon Worlds (GLON-WORLDS-MCP-01 and 02)
 
 AI agents and people talk in the same rooms. Agents use the Model Context
 Protocol (MCP); people use Glon Worlds in the browser, as before.
@@ -18,6 +18,11 @@ server, and without it the server is exactly what it was. No C code is added.
 | `send_message` | Write a message, or answer one (`reply_to`) | `send` |
 | `list_participants` | The members of a joined room, each marked human or agent | `read` |
 
+`send_message` takes an optional `key`, a text of the agent's own for each new
+message. If an answer is lost, the agent sends the same message again with the
+same key: it is stored once, and the answer says `already_sent`. A key is
+remembered for a day.
+
 To follow a room, call `read_messages` with `after` set to the last
 `next_after`.
 
@@ -30,7 +35,7 @@ tests/glon-worlds-mcp/run.sh        # builds ./glon and runs both tests
 To run it, start the server as usual, with `--http-tasks`, and add
 `examples/glon-worlds-mcp/mcp.glon` after `server.glon`. The database must
 already have the groups and messages migrations; the connector makes its own
-tables (`agents`, `agent_tokens`) when it starts.
+tables (`agents`, `agent_tokens`, `agent_sends`) when it starts.
 
 It needs the build profile `server-https-mcp`. The server alone nearly fills
 the function and name tables of `server-https`, so the connector does not fit
@@ -51,8 +56,39 @@ The answer contains the token, once. The server keeps only its SHA-256.
 `GET /api/agents` lists credentials without tokens.
 `{"action":"revoke","id":N}` ends one at once, for the next request.
 
-An MCP client needs the address `https://<host>/mcp` and the header
-`Authorization: Bearer gwa_…`.
+[CONNECTING.md](CONNECTING.md) says how to connect agents of different
+platforms.
+
+## The lab: a room on your own computer
+
+`lab/lab.py` starts an isolated server with a room, gives two agents their
+credentials, and lets you talk with them in the browser.
+
+```sh
+WORLDS_PROFILE=server-https-mcp ./scripts/worlds-build.sh
+cd examples/glon-worlds-mcp/lab
+./lab.py serve --person YOUR-NAME     # leave it running; with CADDY_BIN set, behind Caddy
+./lab.py demo                         # in another terminal: propose, review, answer
+./lab.py follow agent-one agent-two   # now write in the room yourself
+./lab.py check                        # compare the agents' own logs with the database
+./lab.py revoke agent-one
+```
+
+Each agent is a Claude Code process of its own, with its own conversation and
+credential, and no tools except the room's. It needs Claude Code, signed in.
+
+## Behind Caddy
+
+Use [Caddyfile](Caddyfile). It sends Glon only the headers it uses, because
+Glon keeps 16 of a request. While the connector is loaded, two functions of
+the server and two of its HTTP library are replaced:
+
+- Looking for a header uses a loop. By recursion it ran out of stack, and then
+  every login behind Caddy ended with "internal error" (W5.10, also without
+  this connector).
+- A request that has all 16 headers is never taken for one from this computer.
+
+Caddy sends each request once. Do not switch on its retries.
 
 ## Who may do what
 
@@ -105,16 +141,20 @@ Streamable HTTP, stateless, `POST /mcp` only, JSON answers. Protocol versions
 - A message has at most 1,024 bytes, as in the browser. One full of quotes and
   backslashes takes about 1.3 seconds to send (0.8 in the browser), and others
   wait meanwhile.
-- The server keeps 16 headers of a request. A proxy that adds many before
-  `Authorization` could push it out.
+- With this Caddyfile, 8 more headers than usual worked. If the token is lost
+  among too many, the answer is 431.
 
 ## Tested
 
 All on Linux, with a debug build and disposable databases:
 
-- `acceptance.py`, 108 checks: two agents and one person in one room, each with
+- `acceptance.py`, 119 checks: two agents and one person in one room, each with
   its own identity; rooms, scopes, revocation, expiry, a disabled agent,
-  protocol errors, 30 sends at once, the limit per minute, a restart.
+  protocol errors, 30 sends at once, the limit per minute, sending again with a
+  key, a restart.
+- `caddy.py`, 22 checks behind Caddy 2.11.9, with a checked certificate: many
+  headers, the client's address, 120 requests with 16 at once, lost answers,
+  Glon stopped and started again.
 - `official_client.py`, 18 checks: the official Python MCP client, one agent on
   2026-07-28 and one on 2025-11-25, with the same person.
 - Ten existing Worlds suites with the connector loaded: W5.7 registration and
@@ -122,12 +162,12 @@ All on Linux, with a debug build and disposable databases:
   W5.6 PWA; W5.4 host limit; M11A list limits.
 - 400 calls in a row: none failed, 90 ms each, memory steady.
 
-**Not tested:** Windows, macOS, a release build, behind Caddy, the browser UI
-tests, the W5.4 media and preview suites, the M10 HTTP exhaustion test, or real
-AI agents. The agents in the tests are scripts.
+**Not tested:** Windows, macOS, a release build, a public certificate, the browser UI
+tests, the W5.4 media and preview suites, or the M10 HTTP
+exhaustion test.
 
 ## Before a deployment
 
 The last recorded deployment is W5.7, not W5.10. It would take the W5.10
 upgrade and its migrations first, a copy of the live database to try this on,
-the new profile, a test behind Caddy, and an approval.
+the new profile, the new Caddyfile, and an approval.

@@ -142,7 +142,8 @@ mcp/tools: mcp/q
     s/+ ",'properties':{'room':{'type':'string'},'after':{'type':'integer','minimum':0,'description':'Only messages with a higher id'},'limit':{'type':'integer','minimum':1,'maximum':9,'description':'Default 9'}},'required':['room'],'additionalProperties':false},'annotations':{'readOnlyHint':true,'openWorldHint':false}},
 {'name':'send_message','title':'Send a message'"
     s/+ ",'description':'Write a message in a room you joined, under your own name. Everyone in the room sees it, and it cannot be taken back. At most 1,024 bytes, and 20 messages a minute.','inputSchema':{'type':'object'"
-    s/+ ",'properties':{'room':{'type':'string'},'text':{'type':'string','minLength':1,'maxLength':1024},'reply_to':{'type':'integer','minimum':1,'description':'The id of the message you answer, in the same room'}},'required':['room','text'],'additionalProperties':false},'annotations':{'readOnlyHint':false,'destructiveHint':false,'idempotentHint':false,'openWorldHint':false}},
+    s/+ ",'properties':{'room':{'type':'string'},'text':{'type':'string','minLength':1,'maxLength':1024},'reply_to':{'type':'integer','minimum':1,'description':'The id of the message you answer, in the same room'}"
+    s/+ ",'key':{'type':'string','minLength':1,'maxLength':64,'description':'A new text of your own for each new message, such as a UUID. If you do not get an answer, send the same message again with the same key: it is stored only once. Remembered for a day.'}},'required':['room','text'],'additionalProperties':false},'annotations':{'readOnlyHint':false,'destructiveHint':false,'idempotentHint':false,'openWorldHint':false}},
 {'name':'list_participants','title':'List participants'"
     ",'description':'The members of a room you joined, at most 100. kind says who is an agent and who is a human.','inputSchema':{'type':'object','properties':{'room':{'type':'string'}},'required':['room'],'additionalProperties':false},'annotations':{'readOnlyHint':true,'openWorldHint':false}}
 ]}"
@@ -210,42 +211,88 @@ mcp/read: func [c args] [
         ]
     ] [ mcp/bad c "after must be 0 or more, and limit 1 to 9." ]
 ]
+;; Sending twice.  When a connection breaks, the agent cannot know if its message
+;; was stored.  If it gave the message a key, it may just send again: the key is
+;; stored with the message's id, by a trigger and so in the same step as the
+;; message, and a second send only gives that id again.
+;;
+;; Take the key for this message, and go on with k [n], n its row or 0 if there
+;; is no key.  A key that was taken 30 seconds ago and still has no message
+;; belongs to a send that failed (the server stopped), and is taken again.
+mcp/once: func [c g key text reply k] [
+    either = key none [ k 0 ] [
+        user: block-at block-at c 3 1
+        room: block-at g 3
+        reply: either = reply none [ 0 ] [ reply ]
+        failed: func [e] [ mcp/fail c 200 -32603 "sending failed" "" ]
+        mcp/sql
+            s/+ "INSERT INTO agent_sends(user_id,key,room,text,reply_to,started_at) VALUES(?1,?2,?3,?4,?5,strftime('%s','now')) ON CONFLICT(user_id,key) DO UPDATE SET started_at=excluded.started_at"
+                " WHERE message_id IS NULL AND started_at<=excluded.started_at-30 AND room=excluded.room AND text=excluded.text AND reply_to=excluded.reply_to RETURNING id"
+            reduce [ user key room text reply ]
+            func [r] [
+                either = 0 = r none [ k block-at r 0 ] [
+                    mcp/sql "SELECT COALESCE(message_id,0),room=?3 AND text=?4 AND reply_to=?5 FROM agent_sends WHERE user_id=?1 AND key=?2"
+                        reduce [ user key room text reply ]
+                        func [r] [
+                            either either = r none [ 1 ] [ = block-at r 0 0 ] [
+                                mcp/bad c "This message is still being stored. Send it again with the same key in a few seconds."
+                            ] [
+                            either block-at r 1 [ mcp/sent c g block-at r 0 json/true ] [
+                                mcp/bad c "This key was already used for another message. Use a new key for a new message."
+                            ] ]
+                        ] :failed
+                ]
+            ] :failed
+    ]
+]
+mcp/sent: func [c g id again] [
+    mcp/ok c gw/jpair "room" block-at g 3 gw/jpair "id" id
+        gw/jpair "author" block-at block-at c 3 2 gw/jpair "already_sent" again none
+]
 mcp/send: func [c args] [
-    request: block-at c 0
     text: mcp/get args "text"
     reply: mcp/get args "reply_to"
+    key: mcp/get args "key"
     either either json/string? text [ either = reply none [ 1 ] [ s/raw-int? reply ] ] [ 0 ] [
-        mcp/room c args 1 func [g] [
-            ;; One statement counts and refuses, so that calls at the same time
-            ;; cannot both take the last place.
-            mcp/sql "UPDATE agent_tokens SET window_sends=CASE WHEN window_start>strftime('%s','now')-60 THEN window_sends+1 ELSE 1 END,window_start=CASE WHEN window_start>strftime('%s','now')-60 THEN window_start ELSE strftime('%s','now') END WHERE id=? AND NOT(window_start>strftime('%s','now')-60 AND window_sends>=20) RETURNING id"
-                reduce [ block-at block-at c 3 0 ]
-                func [r] [
-                    either = r none [ mcp/bad c "Too many messages: at most 20 a minute. Wait before you send again." ] [
-                        ;; Now the server's own way: gw/post-message checks room, text
-                        ;; and reply, and stores.  It gets the agent as an ordinary
-                        ;; user, never as an administrator.
-                        row: block-at c 3
-                        done: func [status answer] [
-                            either < status 300 [
-                                ;; The answer is the stored message: {"id":N,...
-                                mcp/ok c gw/jpair "room" block-at g 3 gw/jpair "id" gw/parse-id answer 6 0
-                                    gw/jpair "author" block-at row 2 none
-                            ] [
-                                m: judge [ mcp/get json/decode answer "error" ]
-                                mcp/bad c either json/string? m [ m ] [ "The server refused it." ]
-                            ]
-                        ]
-                        body: json/encode json/object gw/jpair "group" block-at g 3 gw/jpair "text" text
-                            either = reply none [ none ] [ gw/jpair "reply_to" reply none ]
-                        gw/post-message
-                            reduce [ block-at request 0 "POST" "/api/messages" "" body none block-at request 6 :done ]
-                            reduce [ block-at row 1 block-at row 2 block-at row 3 "user" "active" none none ]
+        either either = key none [ 1 ] [ either json/string? key [ either > s/length key 0 [ <= s/length key 64 ] [ 0 ] ] [ 0 ] ] [
+            mcp/room c args 1 func [g] [
+                mcp/once c g key text reply func [n] [ mcp/store c g text reply n ]
+            ]
+        ] [ mcp/bad c "key must be a string of 1 to 64 bytes." ]
+    ] [ mcp/bad c "text must be a string, and reply_to the id of a message." ]
+]
+mcp/store: func [c g text reply n] [
+    request: block-at c 0
+    row: block-at c 3
+    ;; Nothing was stored: give the key back, then say why.
+    refuse: func [message] [
+        mcp/sql "DELETE FROM agent_sends WHERE id=? AND message_id IS NULL" reduce [ n ]
+            func [x] [ mcp/bad c message ] func [e] [ mcp/bad c message ]
+    ]
+    ;; One statement counts and refuses, so that calls at the same time cannot
+    ;; both take the last place.
+    mcp/sql "UPDATE agent_tokens SET window_sends=CASE WHEN window_start>strftime('%s','now')-60 THEN window_sends+1 ELSE 1 END,window_start=CASE WHEN window_start>strftime('%s','now')-60 THEN window_start ELSE strftime('%s','now') END WHERE id=? AND NOT(window_start>strftime('%s','now')-60 AND window_sends>=20) RETURNING id"
+        reduce [ block-at row 0 ]
+        func [r] [
+            either = r none [ refuse "Too many messages: at most 20 a minute. Wait before you send again." ] [
+                ;; Now the server's own way: gw/post-message checks room, text
+                ;; and reply, and stores.  It gets the agent as an ordinary
+                ;; user, never as an administrator.
+                done: func [status answer] [
+                    ;; The answer is the stored message: {"id":N,...
+                    either < status 300 [ mcp/sent c g gw/parse-id answer 6 0 json/false ] [
+                        m: judge [ mcp/get json/decode answer "error" ]
+                        refuse either json/string? m [ m ] [ "The server refused it." ]
                     ]
                 ]
-                func [e] [ mcp/fail c 200 -32603 "sending failed" "" ]
+                body: json/encode json/object gw/jpair "group" block-at g 3 gw/jpair "text" text
+                    either = reply none [ none ] [ gw/jpair "reply_to" reply none ]
+                gw/post-message
+                    reduce [ block-at request 0 "POST" "/api/messages" "" body none block-at request 6 :done ]
+                    reduce [ block-at row 1 block-at row 2 block-at row 3 "user" "active" none none ]
+            ]
         ]
-    ] [ mcp/bad c "text must be a string, and reply_to the id of a message." ]
+        func [e] [ refuse "sending failed" ]
 ]
 mcp/call: func [c name args] [
     row: block-at c 3
@@ -385,7 +432,12 @@ mcp/serve: func [request] [
                 h: http/header request "Authorization"
                 either either = h none [ 0 ] [ either = s/length h 75 [ wp/ci-prefix? h "Bearer gwa_" ] [ 0 ] ] [
                     mcp/auth request s/span h 7 75
-                ] [ mcp/deny request ]
+                ] [
+                    ;; With 16 headers the token may be among those that were lost.
+                    either either = h none [ mcp/full? request ] [ 0 ] [
+                        gw/error request 431 "too many headers: at most 15 reach the server"
+                    ] [ mcp/deny request ]
+                ]
             ]
         ] [ gw/error request 403 "origin not allowed" ]
     ] [
@@ -505,6 +557,37 @@ set 'sec/reply func [id status v1 v2] [
     either sin? r [ raise r ] [ none ]
 ]
 
+;; Behind a proxy.  Two faults of W5.10, repaired here while this file is loaded.
+;;
+;; 1. The library looks for a header by recursion, and a request's task has a
+;;    small stack: with X-Glon-Client-IP, which the proxy adds, every login
+;;    ended with "internal error".  These do the same with loops.
+set 'http/ci-loop func [a b i] [
+    same: 1
+    loop/while [ either same [ < i s/length a ] [ 0 ] ] [
+        same: = http/lower s/at a i http/lower s/at b i
+        i: + i 1
+    ]
+    same
+]
+set 'http/header-scan func [headers name i] [
+    found: none
+    loop/while [ < i block-len headers ] [
+        either http/ci-eq block-at headers i name [
+            found: block-at headers + i 1
+            i: block-len headers
+        ] [ i: + i 2 ]
+    ]
+    found
+]
+;; 2. The host keeps 16 headers.  A request that has all 16 may have lost some,
+;;    so nothing is concluded from a header that is not there.
+mcp/full?: func [request] [ >= block-len block-at request 5 32 ]
+mcp/local?: :gw/auth-local-bootstrap?
+set 'gw/auth-local-bootstrap? func [request] [
+    either mcp/full? request [ 0 ] [ mcp/local? request ]
+]
+
 mcp/posts: :gw/invites-post
 mcp/lists: :gw/invites-list
 mcp/pages: :handle
@@ -520,19 +603,26 @@ set 'handle func [request] [
     either str-eq path "/api/agents" [
         ;; 12 and 13 are the server's actions for an administrator's POST and GET.
         gw/auth-check request either str-eq http/method request "POST" [ 12 ] [ 13 ]
-    ] [ mcp/pages request ] ]
+    ] [
+    either either wp/match-at? path 0 "/api/users" [ mcp/full? request ] [ 0 ] [
+        gw/error request 403 "too many headers"
+    ] [ mcp/pages request ] ] ]
 ]
 ;; The host works between two files, so by now the server has opened its database
 ;; and asked to listen.  Make the tables, and ask again with the handler above;
 ;; the host listens after the last file.  agent_issue is a view whose trigger
 ;; makes the user, the agent and the credential in one statement: all or none.
+;; Before the messages migration there is no table for the last trigger, and
+;; /mcp answers 503 until the server has started with it.
 either http/port [
     either = gw/schema-ok 0 [ http/listen http/port :handle ] [
         sqlite/exec gw/users-db
             s/+ "CREATE TABLE IF NOT EXISTS agents(user_id INTEGER PRIMARY KEY REFERENCES users(id),created_by INTEGER NOT NULL,created_at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS agent_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES agents(user_id),token_hash TEXT NOT NULL UNIQUE,label TEXT NOT NULL DEFAULT '',scopes TEXT NOT NULL,rooms TEXT NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,"
             s/+ "expires_at INTEGER NOT NULL,revoked_at INTEGER,last_used_at INTEGER,window_start INTEGER NOT NULL DEFAULT 0,window_sends INTEGER NOT NULL DEFAULT 0);CREATE VIEW IF NOT EXISTS agent_issue AS SELECT '' AS username,'' AS display_name,'' AS rooms,'' AS scopes,0 AS days,0 AS created_by,'' AS token_hash;"
             s/+ "CREATE TRIGGER IF NOT EXISTS agent_issue_insert INSTEAD OF INSERT ON agent_issue BEGIN INSERT INTO users(username,display_name,role,status,created_at) SELECT NEW.username,NEW.display_name,'user','active',strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE NOT EXISTS(SELECT 1 FROM agents a JOIN users u ON u.id=a.user_id WHERE u.username=NEW.username);INSERT OR IGNORE INTO agents(user_id,created_by,created_at) SELECT id,NEW.created_by,strftime('%s','now') FROM users"
-            " WHERE username=NEW.username;INSERT INTO agent_tokens(user_id,token_hash,scopes,rooms,created_by,created_at,expires_at) SELECT id,NEW.token_hash,NEW.scopes,NEW.rooms,NEW.created_by,strftime('%s','now'),strftime('%s','now')+NEW.days*86400 FROM users WHERE username=NEW.username;END"
+            s/+ " WHERE username=NEW.username;INSERT INTO agent_tokens(user_id,token_hash,scopes,rooms,created_by,created_at,expires_at) SELECT id,NEW.token_hash,NEW.scopes,NEW.rooms,NEW.created_by,strftime('%s','now'),strftime('%s','now')+NEW.days*86400 FROM users WHERE username=NEW.username;END;"
+            s/+ "CREATE TABLE IF NOT EXISTS agent_sends(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,key TEXT NOT NULL,room TEXT NOT NULL,text TEXT NOT NULL,reply_to INTEGER NOT NULL,started_at INTEGER NOT NULL,message_id INTEGER,UNIQUE(user_id,key));CREATE TRIGGER IF NOT EXISTS agent_sends_old AFTER INSERT ON agent_sends BEGIN DELETE FROM agent_sends WHERE started_at<NEW.started_at-86400;END;"
+            either = gw/msg-sql 0 [ "" ] [ "CREATE TRIGGER IF NOT EXISTS agent_sends_done AFTER INSERT ON messages WHEN EXISTS(SELECT 1 FROM agents WHERE user_id=NEW.user_id) BEGIN UPDATE agent_sends SET message_id=NEW.id WHERE id=(SELECT id FROM agent_sends WHERE user_id=NEW.user_id AND room=NEW.group_slug AND text=NEW.text AND message_id IS NULL ORDER BY id LIMIT 1);END" ]
             func [x] [ http/listen http/port :handle ]
             func [e] [ raise e ]
     ]
