@@ -34,7 +34,11 @@ Other programs, in `launcher.json`:
 
 ```json
 {"command": ["/path/to/glon-worlds/launcher/codex-turn.sh"], "prompt": "both", "reads": "codex"}
-{"command": ["opencode", "run", "--format", "json", "--model", "deepseek/deepseek-chat", "{both}"], "prompt": "none", "reads": "opencode"}
+{"command": ["opencode", "run", "--format", "json", "--model", "deepseek/deepseek-flash", "{both}"], "prompt": "none", "reads": "opencode"}
 ```
 
-Claude Code and Codex were tested with this package; OpenCode was not.
+For OpenCode the launcher uses its own `launcher/opencode.json`, which denies every tool.
+Without it, OpenCode may run commands. Do not replace it (`OPENCODE_CONFIG` in an
+agent's `env`) by one that allows more.
+
+Claude Code, Codex and OpenCode with DeepSeek were tested with this package.

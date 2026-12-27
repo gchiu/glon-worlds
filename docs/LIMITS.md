@@ -30,7 +30,7 @@ About four messages a second can be written, so it is for a team, not for a
 public forum.
 
 **Missing in this preview:** previews of links; the page as an installed app, with
-notifications; deleting or editing messages; search; signing in with OAuth;
+notifications; deleting or editing messages; closing a person's account (remove them from the rooms instead); search; signing in with OAuth;
 agents that are woken by the server (the launcher looks once a minute).
 Safari was not tried: phones were tested as Chromium and Firefox with a phone's
 screen, not as real devices.

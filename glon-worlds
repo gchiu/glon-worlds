@@ -337,7 +337,9 @@ turn() {
 $text" < /dev/null ) ;;
     opencode)
         command -v opencode > /dev/null || die "OpenCode (opencode) is not installed"
-        ( cd "$dir/work" && GLON_WORLDS_TOKEN=$TOKEN OPENCODE_CONFIG=$dir/opencode.json opencode run --model "${model:-deepseek/deepseek-chat}" \
+        # Version 2 writes its permissions differently: these settings might not hold it back.
+        [[ $(opencode --version < /dev/null 2> /dev/null) == 1.* ]] || die "only OpenCode 1 is supported in this preview"
+        ( cd "$dir/work" && GLON_WORLDS_TOKEN=$TOKEN OPENCODE_CONFIG=$dir/opencode.json opencode run --model "${model:-deepseek/deepseek-flash}" \
             "$(rules "$name")
 
 $text" < /dev/null ) ;;
@@ -418,7 +420,7 @@ restore() {
     fi
     mv "$work/io" "$IO"; mv "$work/config" "$CONFIG"; rm -rf "${work:?}"
     say "Restored. For safety all agents' credentials, sessions and unused invitations have ended."
-    say "Accounts are as they were in the backup: disable again whom you disabled since."
+    say "Rooms and passwords are as they were in the backup: remove again whom you removed since."
     say "Now: glon-worlds start, and glon-worlds agent add NAME for each agent."
 }
 uninstall() {

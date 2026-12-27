@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import time
 
 from worlds import CERT, FAILS, ROOT, World, expect
@@ -28,6 +29,25 @@ if say == "FAIL":
     sys.exit(3)
 print(json.dumps({"result": say, "total_cost_usd": 0.01, "usage": {"input_tokens": 900, "output_tokens": 100}}))
 """
+
+
+def opencode():
+    """OpenCode gets the settings that deny every tool, and version 2, which reads others, is not started."""
+    with tempfile.TemporaryDirectory() as place:
+        place = pathlib.Path(place); program = place / "opencode"
+        def ask(version):
+            program.write_text("""#!/bin/sh
+[ "$1" != --version ] || { echo %s; exit; }
+printf '{"part":{"type":"text","text":"%%s"}}\\n' "$OPENCODE_CONFIG"
+""" % version); program.chmod(0o755)
+            return L.ask_model({"prompt": "none", "reads": "opencode", "command": [str(program), "run"], "env": {}, "timeout": 20}, place, "s", "p")[0]
+        settings = pathlib.Path(ask("1.19.6"))
+        expect("OpenCode is started with settings that deny every tool", json.loads(settings.read_text())["permission"] == {"*": "deny"}, settings)
+        try:
+            ask("2.4.2"); refused = False
+        except L.Failed:
+            refused = True
+        expect("OpenCode 2 is refused", refused)
 
 
 def rules():
@@ -276,6 +296,7 @@ def whole(world):
 
 def main():
     rules()
+    opencode()
     world = World(8681)
     try:
         whole(world)

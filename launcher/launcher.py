@@ -276,6 +276,12 @@ def ask_model(agent, folder, system, prompt):
     # Nothing of ours goes to it but what it needs to run and to be signed in.
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME",
                                                        "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "SYSTEMROOT", "APPDATA", "USERPROFILE")}
+    if agent["reads"] == "opencode":             # else a message in the room could make it run commands here
+        version = subprocess.run([command[0], "--version"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, timeout=30).stdout.strip()
+        if not version.startswith("1."):         # version 2 writes permissions differently
+            raise Failed("only OpenCode 1 is supported, this is %s" % (version[:20] or "unknown"))
+        env["OPENCODE_CONFIG"] = str(pathlib.Path(__file__).resolve().parent / "opencode.json")
     env.update({k: os.path.expanduser(v) for k, v in agent["env"].items()})
     work = folder / "empty"
     work.mkdir(mode=0o700, exist_ok=True)

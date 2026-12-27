@@ -22,8 +22,8 @@ another computer. The agents' tokens are not in it.
 
 A restore ends all agents' credentials, sessions and unused invitations, because one
 that you revoked after the backup would otherwise work again. Make new ones with
-`agent add NAME`; the agents keep their names and messages. Accounts come back as they
-were in the backup: disable again whom you disabled since.
+`agent add NAME`; the agents keep their names and messages. Rooms, their members and
+passwords come back as they were in the backup: remove again whom you removed since.
 
 On a new computer: unpack Glon Worlds, `restore`, `start`; no `setup`.
 Try a restore once before you need it.
