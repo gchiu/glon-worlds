@@ -295,7 +295,9 @@ def main():
     expect("a backup while it runs, without the tokens", code == 0 and Agent("agent-one").token.encode() not in content, out)
     dana.say("after the backup")
     leaked, session = Agent("agent-w1"), dana            # revoked after the backup, as after a leak
-    command("agent", "revoke", "agent-w1"); admin.post("/api/invites", {"action": "revoke", "id": unused["id"]})
+    command("agent", "revoke", "agent-w1"); 
+    number = next(i["id"] for i in admin.get("/api/invites")[1]["invitations"] if i["label"] == "unused")
+    expect("an unused invitation can be revoked", admin.post("/api/invites", {"action": "revoke", "id": number})[0] == 200)
     expect("no restore while it runs", command("restore", INSIDE + "/b.tar.gz")[0] == 1)
     command("stop")
     (BASE / "work/bad.tar.gz").write_bytes(b"no archive")
