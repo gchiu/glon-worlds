@@ -206,6 +206,9 @@ def parse(text, known):
     if not isinstance(message, str) or not message.strip():
         raise ValueError("no text")
     message = message.strip()
+    # Some models, without tools, write the markup of a tool call as text.
+    if re.search(r"DSML|<\W{0,3}/?\W{0,3}(tool_call|function_call|invoke|antml|parameter)|\|tool", message, re.I):
+        raise ValueError("a tool call as text")
     if len(message.encode()) > 1024:
         raise ValueError("too long")
     return (reply if isinstance(reply, int) and not isinstance(reply, bool) and reply in known else None), message

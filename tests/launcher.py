@@ -66,6 +66,13 @@ def rules():
     expect("closed hours", [at(28, 13, 59), at(28, 14), at(28, 16, 59), at(28, 17), at(28, 19), at(27, 15)] == [None, "17:00", "17:00", None, "23:00", None])
     expect("an answer is read", L.parse('Here: {"write": true, "reply_to": 5, "text": " x "}', {5}) == (5, "x"))
     expect("an unknown reply is dropped", L.parse('{"write": true, "reply_to": 9, "text": "x"}', {5}) == (None, "x"))
+    for bad in ('<\uff5cDSML\uff5cinvoke name=x>', "<tool_call>ls</tool_call>", "<function_call>"):
+        try:
+            L.parse(json.dumps({"write": True, "text": "I look. " + bad}), set())
+            expect("a tool call as text is refused", False, bad)
+        except ValueError:
+            expect("a tool call as text is refused", True)
+    expect("a word about tools is not", L.parse('{"write": true, "text": "Which parameter < 5 does this function take?"}', set()) is not None)
     expect("no wish to write", L.parse('{"write": false, "why": "settled"}', set()) is None)
     for bad in ("I agree", '{"write": "yes"}', '{"write": true}', '{"write": true, "text": "%s"}' % ("é" * 600), "{"):
         try:
