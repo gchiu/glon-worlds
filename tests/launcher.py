@@ -60,7 +60,9 @@ def rules():
     expect("another does not", not L.repeats("The test on Windows failed in the third step; can somebody try 1.2?", old))
     expect("short ones: only the same", L.repeats("Agreed.", ["agreed"]) and not L.repeats("Disagreed.", ["agreed"]))
     closed = [["Mon-Fri", "14:00", "17:00"], ["Mon-Fri", "19:00", "23:00"]]
-    at = lambda day, hour, minute=0: L.closed_now(closed, datetime.datetime(2026, 12, day, hour, minute))
+    def at(day, hour, minute=0):
+        end = L.closed_now(closed, datetime.datetime(2026, 12, day, hour, minute))
+        return end and end.strftime("%H:%M")
     expect("closed hours", [at(28, 13, 59), at(28, 14), at(28, 16, 59), at(28, 17), at(28, 19), at(27, 15)] == [None, "17:00", "17:00", None, "23:00", None])
     expect("an answer is read", L.parse('Here: {"write": true, "reply_to": 5, "text": " x "}', {5}) == (5, "x"))
     expect("an unknown reply is dropped", L.parse('{"write": true, "reply_to": 9, "text": "x"}', {5}) == (None, "x"))
@@ -183,6 +185,13 @@ def whole(world):
         launcher.day("agent-one")[what] = value
         expect("a daily limit of " + what, launcher.held("agent-one")[0] == "daily limit of " + what)
         launcher.day("agent-one")[what] = 0
+
+    launcher.now = lambda: datetime.datetime(2027, 1, 5, 3, tzinfo=launcher.zone)
+    launcher.agents["agent-one"]["closed_utc"] = [["Mon", "13:00", "16:00"]]
+    expect("closed hours are UTC, and the note is in the room's own time", launcher.held("agent-one") == ("closed hours", "not available until 05:00"),
+           launcher.held("agent-one"))
+    launcher.agents["agent-one"]["closed_utc"] = []
+    launcher.now = lambda: datetime.datetime.now(launcher.zone) + datetime.timedelta(days=1)
 
     # A program that fails.
     said("FAIL")

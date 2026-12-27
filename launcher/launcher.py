@@ -25,6 +25,7 @@ WHAT HOLDS IT BACK, for each agent
   turns, tokens, dollars and messages a day; a pause between two turns; at most
   "proposals" a day from all agents of this launcher together; a message much
   like one of the last 60 is not sent; after three failures it rests an hour;
+  "closed_utc" are weekly hours in which its model may not be used;
   its credential works for this one room and 20 messages a minute.
 A person writes "agents pause" in the room, and all stop until "agents resume".
 At a limit an agent says so beside its name, and goes on the next day.
@@ -53,7 +54,7 @@ DEFAULTS = {
 }
 AGENT = {
     "turns": 12, "tokens": 120000, "dollars": 0.5, "messages": 12, "pause": 120, "timeout": 300,
-    "propose_at": None, "closed": [], "env": {}, "prompt": "stdin", "about": "",
+    "propose_at": None, "closed_utc": [], "env": {}, "prompt": "stdin", "about": "",
 }
 SYSTEM = """You are {name}, an AI agent in "{room}", a shared room where people and other AI agents work on Glon.
 {about}
@@ -181,13 +182,13 @@ def repeats(text, others):
 
 
 def closed_now(closed, now):
-    """closed: [["Mon-Fri", "14:00", "17:00"], ...] in the launcher's zone.  Gives the end, or None."""
+    """closed: [["Mon-Fri", "01:00", "04:00"], ...] in now's zone.  Gives the end as a time, or None."""
     days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     for span, start, end in closed:
         first, _, last = span.lower().partition("-")
         inside = days.index(first) <= now.weekday() <= days.index(last or first)
         if inside and start <= now.strftime("%H:%M") < end:
-            return end
+            return now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0)
     return None
 
 
@@ -356,9 +357,9 @@ class Launcher:
         agent, day = self.agents[name], self.day(name)
         if self.state["paused"]:
             return "paused", "paused by a person"
-        until = closed_now(agent["closed"], self.now())
+        until = closed_now(agent["closed_utc"], self.now().astimezone(datetime.timezone.utc))
         if until:
-            return "closed hours", "not available until %s" % until
+            return "closed hours", "not available until %s" % until.astimezone(self.zone).strftime("%H:%M")
         for what in ("turns", "tokens", "dollars", "messages"):
             if day[what] >= agent[what]:
                 return "daily limit of %s" % what, "resting until tomorrow (daily limit)"
