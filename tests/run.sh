@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 runtime/build.sh
+tests/make-cert.sh > /dev/null 2>&1        # before the suites start side by side
 out=$(mktemp -d); failed=0
 have() { python3 -c "import $1" 2>/dev/null; }
 check() { name=$1; shift; if "$@" > "$out/$name" 2>&1; then echo "passed   $name"; else echo "FAILED   $name"; echo "$name" >> "$out/failed"; tail -n 15 "$out/$name"; fi; }
