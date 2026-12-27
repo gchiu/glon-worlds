@@ -76,6 +76,7 @@ class El {
     }
   }
   appendChild(node) { this.append(node); }
+  after(...nodes) { if (this.parent) this.parent.append(...nodes); }
   replaceChildren(...nodes) {
     for (const c of this.children) c.parent = null;
     this.children = [];
@@ -377,7 +378,8 @@ async function main() {
   const location = { search: "", origin: "https://example.test" };
   const context = vm.createContext({
     console, document, navigator, window, location, fetch: fetchStub,
-    setTimeout, clearTimeout, Option: OptionEl, URL, URLSearchParams, AbortSignal
+    setTimeout,
+    setInterval: () => 0, clearTimeout, Option: OptionEl, URL, URLSearchParams, AbortSignal
   });
   vm.runInContext(indexCode, context, { filename: "index.html" });
   vm.runInContext(adminCode, context, { filename: "app-admin.js" });

@@ -813,3 +813,311 @@
   .agent-item[data-state="here"]::before { background: #6fd08c; border-color: #6fd08c; }
   .agent-item[data-state="none"]::before { border-color: #e0808a; }
   .agent-ends { color: #f0c36a; }
+
+  /* ==== Phones ====  The same condition is PHONE in app-admin.js, which makes
+     the buttons and the drawer.  Nothing outside the @media changes a wider screen. */
+  #nav-toggle, #nav-scrim, #nav-account, #newer, #attach-chosen, .message-id { display: none; }
+  @media (max-width: 48rem), (max-height: 31rem) and (max-width: 64rem) and (pointer: coarse) {
+    html { overflow: hidden; }
+    body {
+      position: fixed;
+      top: var(--app-top, 0px);
+      left: 0;
+      width: 100%;
+      height: var(--app-height, 100dvh);
+      padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+    button, .attach, .group-item, .pm-item { touch-action: manipulation; }
+
+    /* The header: menu, room, refresh. */
+    .app-header {
+      min-height: 2.75rem;
+      padding: max(.1rem, env(safe-area-inset-top)) .25rem .1rem;
+      gap: .25rem;
+    }
+    body:has(#chat:not([hidden])) h1 { display: none; }
+    body:has(#chat[hidden]) :is(#nav-toggle, #refresh, #group) { display: none; }
+    body:has(#chat[hidden]) h1 { padding: 0 .5rem; }
+    #nav-toggle, #refresh {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 2.75rem;
+      width: 2.75rem;
+      height: 2.55rem;
+      padding: 0;
+      border-color: transparent;
+      background: transparent;
+    }
+    #refresh { margin-left: auto; font-size: 0; }
+    #refresh::before { content: "\21bb"; font-size: 1.25rem; line-height: 1; }
+    #nav-toggle::before {
+      content: "";
+      width: 1.15rem;
+      height: .85rem;
+      background: linear-gradient(currentColor, currentColor) 0 0 / 100% 2px no-repeat,
+                  linear-gradient(currentColor, currentColor) 0 50% / 100% 2px no-repeat,
+                  linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat;
+    }
+    #group {
+      flex: 0 1 auto;
+      min-width: 0;
+      padding: 0 .1rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: none;
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 650;
+    }
+    body.low .app-header { display: none; }
+
+    /* What happened: errors stay, other news goes by, the rest is only read out. */
+    body:has(#chat:not([hidden])) #status {
+      position: absolute;
+      z-index: 15;
+      top: calc(3rem + env(safe-area-inset-top));
+      left: .6rem;
+      right: .6rem;
+      padding: .45rem .7rem;
+      border: 1px solid var(--line);
+      border-radius: .45rem;
+      font-size: .82rem;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+    }
+    body:has(#chat:not([hidden])) #status.minor {
+      width: 1px;
+      height: 1px;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    body:has(#chat:not([hidden])) #status.toast { animation: status-toast 4s forwards; }
+    @keyframes status-toast { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+
+    /* The drawer. */
+    .workspace { flex-direction: row; }
+    #groups-panel {
+      position: fixed;
+      z-index: 12;
+      top: var(--app-top, 0px);
+      left: 0;
+      width: min(20rem, 85vw);
+      height: var(--app-height, 100dvh);
+      max-height: none;
+      display: flex;
+      flex-direction: column;
+      gap: .35rem;
+      padding: max(.7rem, env(safe-area-inset-top)) .6rem max(.7rem, env(safe-area-inset-bottom)) max(.6rem, env(safe-area-inset-left));
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      border: 0;
+      border-right: 1px solid var(--line);
+      transform: translateX(-102%);
+      visibility: hidden;
+      transition: transform .18s ease-out, visibility 0s .18s;
+    }
+    #groups-panel > * { flex: 0 0 auto; }
+    .nav-open #groups-panel { transform: none; visibility: visible; transition: transform .18s ease-out; }
+    #nav-scrim {
+      display: block;
+      position: fixed;
+      z-index: 11;
+      inset: 0;
+      background: rgba(4, 8, 12, .6);
+      opacity: 0;
+      visibility: hidden;
+    }
+    .nav-open #nav-scrim { opacity: 1; visibility: visible; }
+    #group-list, #pm-list { display: grid; gap: .2rem; overflow: visible; }
+    .group-item, .pm-item { min-width: 0; min-height: 2.75rem; align-items: center; align-content: center; padding: .4rem .55rem; }
+    .group-item .group-name, .pm-name { font-size: .95rem; }
+    .group-item .group-meta, .pm-meta { font-size: .75rem; }
+    .groups-head h2, .pm-head h2 { font-size: .78rem; }
+    #group-manage, #group-new, #pm-new, #logout, .pager button, .pm-new-form button { min-height: 2.5rem; padding: .3rem .7rem; font-size: .85rem; }
+    .pager:not(:has(button:enabled)) { display: none !important; }        /* its display is set in the element */
+    .pm-new-form[hidden] { display: none; }
+    #agents-line {
+      display: grid;
+      gap: .35rem;
+      margin: .4rem 0 0;
+      padding: .6rem .1rem 0;
+      border-top: 1px solid #223445;
+      font-size: .82rem;
+    }
+    #agents-line::before { content: "Agents"; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .agent-item { white-space: normal; flex-wrap: wrap; }
+    #nav-account {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin-top: auto;
+      padding-top: .6rem;
+      border-top: 1px solid #223445;
+    }
+    #nav-account #user { flex: 1; margin: 0; max-width: none; font-size: .9rem; }
+
+    /* The conversation. */
+    main { position: relative; min-width: 0; max-width: none; }
+    #messages {
+      min-width: 0;
+      padding: .2rem 0 .5rem;
+      scrollbar-gutter: auto;
+      overscroll-behavior: contain;
+    }
+    .toolbar { display: contents; }
+    #older { display: none; }
+    #older:enabled {
+      position: absolute;
+      z-index: 3;
+      top: calc(3.1rem + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      min-height: 2.2rem;
+      padding: .2rem .9rem;
+      border-radius: 999px;
+      background: var(--button);
+    }
+    .chat-main:has(main.at-top) #older:enabled { display: block; }
+    .chat-main:has(#older:enabled) #messages { padding-top: 2.6rem; }
+    body.low #older:enabled { top: .3rem; }
+    #newer:not([hidden]) {
+      display: block;
+      position: absolute;
+      z-index: 3;
+      bottom: .5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      min-height: 2.2rem;
+      padding: .2rem .9rem;
+      border-radius: 999px;
+      border-color: #2e5a7d;
+      background: #1d3a52;
+      white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .4);
+    }
+    .message {
+      display: grid;
+      grid-template-columns: fit-content(50%) auto auto minmax(0, 1fr);
+      grid-template-areas: "author time number reply" "text text text text";
+      gap: 0 .45rem;
+      align-items: center;
+      padding: .3rem .7rem;
+    }
+    .message .author { grid-area: author; max-width: none; min-width: 0; }
+    .message .time { grid-area: time; }
+    .message .text { grid-area: text; font-size: .95rem; line-height: 1.4; }
+    .message-id {
+      grid-area: number;
+      display: block;
+      min-height: 1.9rem;
+      margin: -.2rem 0;
+      padding: 0 .35rem;
+      border-color: transparent;
+      background: transparent;
+      color: #7f96ab;
+      font-size: .74rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .message-id:active, .reply-action:active { background: #1d3a52; }
+    .reply-action {
+      grid-area: reply;
+      justify-self: end;
+      align-self: center;
+      min-width: 2.4rem;
+      min-height: 1.9rem;
+      margin: -.2rem -.3rem -.2rem 0;
+      font-size: 1rem;
+    }
+    .message .text, .md, .md li, .md blockquote, .reply-quote, .preview-text { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+    .code-block pre { max-height: none; overflow-x: hidden; }
+    .code-block pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .code-copy { min-height: 1.9rem; padding: .05rem .7rem; }
+    .quote-chip { max-width: 100%; white-space: normal; }
+    .message .text img { max-height: min(22rem, 55vh); }
+    .reply-quote { padding: .3rem .5rem; }
+
+    /* Writing: the box, a paper clip, Send. */
+    .reply-banner { padding: .15rem .3rem .15rem .7rem; }
+    .reply-cancel { min-height: 2.2rem; padding: .05rem .8rem; }
+    #send {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: end;
+      gap: .35rem;
+      max-width: none;
+      padding: .35rem .5rem .4rem;
+      border-top: 1px solid var(--line);
+    }
+    #text {
+      grid-column: 1;
+      grid-row: 2;
+      width: 100%;
+      min-height: 2.6rem;
+      max-height: min(9rem, calc(var(--app-height, 100dvh) * .35));
+      padding: .55rem .6rem;
+      resize: none;
+      font-size: 16px;                                 /* smaller, and an iPhone zooms in */
+      line-height: 1.3;
+    }
+    .attach {
+      grid-column: 2;
+      grid-row: 2;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.6rem;
+      height: 2.6rem;
+      border: 1px solid var(--button-border);
+      border-radius: .35rem;
+      background: var(--button);
+      color: var(--text);
+      font-size: 0;
+      overflow: hidden;
+    }
+    .attach::before {
+      content: "";
+      width: 1.3rem;
+      height: 1.3rem;
+      background: currentColor;
+      --clip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5l-8.8 8.8a5.6 5.6 0 0 1-8-8l9-8.9a3.7 3.7 0 0 1 5.3 5.3l-9 8.9a1.9 1.9 0 0 1-2.6-2.7l8.2-8.1'/%3E%3C/svg%3E");
+      -webkit-mask: var(--clip) center / contain no-repeat;
+      mask: var(--clip) center / contain no-repeat;
+    }
+    .attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 0; cursor: pointer; }
+    .attach:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .attach.has-image { border-color: var(--accent); color: var(--accent); }
+    .attach.off { opacity: .5; }
+    #send-button { grid-column: 3; grid-row: 2; width: auto; height: 2.6rem; padding: 0 .85rem; font-size: .9rem; }
+    #attach-chosen:not([hidden]) {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      gap: .4rem;
+      min-width: 0;
+      color: var(--muted);
+      font-size: .82rem;
+    }
+    #attach-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #attach-remove { flex: 0 0 auto; min-width: 2.4rem; min-height: 2rem; font-size: 1.1rem; line-height: 1; }
+
+    /* Forms. */
+    .auth-form input, .admin-card input, .admin-card textarea, .admin-card select, .pm-new-form input { font-size: 16px; min-height: 2.5rem; }
+    .auth-form button { min-height: 2.6rem; }
+    #admin-panel { top: var(--app-top, 0px); bottom: auto; height: var(--app-height, 100dvh); padding: .5rem; }
+    .admin-card { max-height: 100%; }
+    .admin-card button { min-height: 2.3rem; }
+  }
+  @media (max-height: 31rem) and (max-width: 64rem) and (pointer: coarse) {          /* on its side: as low as can be */
+    .app-header { min-height: 2.5rem; padding-top: env(safe-area-inset-top); padding-bottom: 0; }
+    #nav-toggle, #refresh { height: 2.45rem; }
+    #send { padding-top: .2rem; padding-bottom: .25rem; }
+  }

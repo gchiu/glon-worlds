@@ -1244,3 +1244,230 @@ async function loadAgents() {
   }
 }
 setInterval(loadAgents, 1000);
+
+/* ==== PHONES =============================================================
+ * On a narrow screen, or a phone on its side, the groups, the private
+ * messages, the management, the agents and the account are in a drawer; the room's name is in the header, and
+ * the conversation has the rest.  app.css decides what that looks like, under
+ * the same condition as PHONE.  On a wider screen everything is where
+ * index.html puts it, and what is made here is not shown.  (It is here because
+ * index.html must stay as it is: see above.) */
+const PHONE = "(max-width: 48rem), (max-height: 31rem) and (max-width: 64rem) and (pointer: coarse)";
+const phoneQuery = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(PHONE) : null;
+if (phoneQuery) (function () {
+  const headerEl = document.querySelector(".app-header");
+  const panelEl = document.getElementById("groups-panel");
+  const toolbarEl = document.querySelector(".chat-main .toolbar");
+  const mainEl = document.querySelector(".chat-main main");
+  const attachEl = document.querySelector("#send .attach");
+  const make = function (tag, id, label, text) {
+    const el = document.createElement(tag);
+    el.id = id;
+    if (tag === "button") el.type = "button";
+    if (label) el.setAttribute("aria-label", label);
+    if (text) el.textContent = text;
+    return el;
+  };
+  const isPhone = function () { return phoneQuery.matches; };
+
+  /* ---- the drawer ---- */
+  const navEl = make("button", "nav-toggle", "Groups, private messages and account");
+  navEl.setAttribute("aria-controls", "groups-panel");
+  navEl.setAttribute("aria-expanded", "false");
+  const scrimEl = make("div", "nav-scrim");
+  const accountEl = make("div", "nav-account");
+  headerEl.prepend(navEl);
+  document.querySelector(".workspace").append(scrimEl);
+  panelEl.append(accountEl);
+
+  function setNav(open, focus) {
+    const was = document.body.classList.contains("nav-open");
+    document.body.classList.toggle("nav-open", open);
+    navEl.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open && !was) {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      const first = panelEl.querySelector('[aria-current="true"]') || panelEl.querySelector("button");
+      if (first) first.focus({ preventScroll: true });
+    } else if (was && !open && focus) navEl.focus();
+  }
+  navEl.addEventListener("click", function () { setNav(!document.body.classList.contains("nav-open"), true); });
+  scrimEl.addEventListener("click", function () { setNav(false, true); });
+  panelEl.addEventListener("click", function (ev) {
+    if (ev.target.closest(".group-item, .pm-item, #group-manage, #group-new, #logout")) setNav(false);
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || !document.body.classList.contains("nav-open")) return;
+    ev.stopImmediatePropagation();
+    setNav(false, true);
+  }, true);
+  /* Not in selectGroup: the page calls that by itself too, when it has loaded the groups again. */
+  const phoneBaseOpenPM = openPM;
+  openPM = async function (username) {
+    const ok = await phoneBaseOpenPM(username);
+    if (ok) setNav(false);
+    return ok;
+  };
+
+  /* ---- what the line under the header says is shown only if it matters ---- */
+  const phoneBaseStatus = status;
+  status = function (message, kind) {
+    phoneBaseStatus(message, kind);
+    const minor = kind !== "error" && (kind !== "success" || /loaded\.$|^Loaded |^Message sent\.$|^Signed in\.$/.test(String(message)));
+    statusEl.classList.toggle("minor", minor);
+    statusEl.classList.remove("toast");
+    if (kind === "success" && !minor) {
+      void statusEl.offsetWidth;                       // so that the same animation starts again
+      statusEl.classList.add("toast");
+    }
+  };
+
+  /* ---- the number of a message ---- */
+  async function copyNumber(id) {
+    const text = "#" + id;
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; } catch (_) { /* the older way */ }
+    if (!done) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.append(area);
+      area.select();
+      try { done = document.execCommand("copy"); } catch (_) { done = false; }
+      area.remove();
+    }
+    status(done ? "Copied " + text : "Could not copy " + text, done ? "success" : "error");
+  }
+  const phoneBaseMessageElement = messageElement;
+  messageElement = function (m) {
+    const row = phoneBaseMessageElement(m);
+    const number = document.createElement("button");
+    number.type = "button";
+    number.className = "message-id";
+    number.textContent = "#" + String(m.id);
+    number.setAttribute("aria-label", "Copy message number " + String(m.id));
+    number.addEventListener("click", function () { copyNumber(m.id); });
+    row.querySelector(".author").after(number);
+    return row;
+  };
+
+  /* ---- staying at the end, and what has come since ---- */
+  const newerEl = make("button", "newer");
+  newerEl.hidden = true;
+  mainEl.append(newerEl);
+  let atEnd = true, unseen = 0, whole = false;
+  function showNewer() {
+    newerEl.hidden = !unseen;
+    newerEl.textContent = unseen + (unseen === 1 ? " new message" : " new messages") + " \u2193";
+  }
+  let size = "";
+  function moved() {
+    /* If the room for messages or their height has changed, it was not the reader who moved. */
+    const now = messagesEl.scrollHeight + "/" + messagesEl.clientHeight, changed = now !== size;
+    size = now;
+    if (changed && atEnd && isPhone()) scrollToBottom();
+    atEnd = isAtBottom();
+    if (atEnd && unseen) { unseen = 0; showNewer(); }
+    mainEl.classList.toggle("at-top", messagesEl.scrollTop < 24);
+  }
+  messagesEl.addEventListener("scroll", moved, { passive: true });
+  newerEl.addEventListener("click", scrollToBottom);
+  const phoneBaseAppendMessages = appendMessages;
+  appendMessages = function (messages) {
+    const wasAtEnd = isAtBottom();
+    phoneBaseAppendMessages(messages);
+    if (!whole && !wasAtEnd) { unseen += messages.length; showNewer(); }
+  };
+  const phoneBaseRender = render;
+  render = function (options) {
+    whole = true;
+    try { phoneBaseRender(options); } finally { whole = false; }
+    unseen = 0;
+    showNewer();
+    atEnd = isAtBottom();
+    moved();
+  };
+  if (typeof ResizeObserver === "function") {
+    /* The keyboard, a longer draft or a turned phone changes the room for messages: the last one stays in view. */
+    new ResizeObserver(moved).observe(messagesEl);
+    /* So does a picture that has been loaded, on a phone. */
+    messagesEl.addEventListener("load", moved, true);
+  }
+
+  /* ---- the message box grows with the text ---- */
+  function fit() {
+    textEl.style.height = "";
+    if (!isPhone() || !textEl.scrollHeight) return;
+    const borders = textEl.offsetHeight - textEl.clientHeight;
+    textEl.style.height = textEl.scrollHeight + borders + "px";        // max-height in app.css
+  }
+  textEl.addEventListener("input", fit);
+  const phoneBaseMarkDraft = markPMDraft;
+  markPMDraft = function (name) { phoneBaseMarkDraft(name); fit(); };
+
+  /* ---- the chosen picture ---- */
+  const chosenEl = make("div", "attach-chosen");
+  const chosenNameEl = make("span", "attach-name");
+  const chosenOffEl = make("button", "attach-remove", "Remove the image", "\u00d7");
+  chosenEl.hidden = true;
+  chosenEl.append(chosenNameEl, chosenOffEl);
+  formEl.prepend(chosenEl);
+  imageEl.setAttribute("aria-label", "Attach an image");
+  function showChosen() {
+    const file = imageEl.files && imageEl.files[0];
+    chosenEl.hidden = !file;
+    chosenNameEl.textContent = file ? file.name + " \u00b7 " + Math.max(1, Math.round(file.size / 1024)) + " KB" : "";
+    attachEl.classList.toggle("has-image", !!file);
+  }
+  imageEl.addEventListener("change", showChosen);
+  chosenOffEl.addEventListener("click", function () { imageEl.value = ""; showChosen(); });
+
+  /* The page empties the box and the picture by itself, after sending and in another room, and then calls setBusy. */
+  const phoneBaseSetBusy = setBusy;
+  setBusy = function (value) {
+    phoneBaseSetBusy(value);
+    attachEl.classList.toggle("off", imageEl.disabled);
+    showChosen();
+    fit();
+  };
+
+  /* ---- the keyboard: an iPhone lays it over the page and does not make the page smaller ---- */
+  const view = window.visualViewport;
+  function room() {
+    const style = document.documentElement.style;
+    if (!view || !isPhone() || view.scale > 1.01) {
+      style.removeProperty("--app-height");
+      style.removeProperty("--app-top");
+      document.body.classList.remove("low");
+      return;
+    }
+    style.setProperty("--app-height", view.height + "px");
+    style.setProperty("--app-top", Math.max(0, view.offsetTop) + "px");
+    document.body.classList.toggle("low", view.height < 230);
+  }
+  if (view) {
+    view.addEventListener("resize", room);
+    view.addEventListener("scroll", room);
+  }
+
+  /* ---- a few things have another place on a phone ---- */
+  function arrange() {
+    if (isPhone()) {
+      headerEl.append(refreshEl);
+      refreshEl.setAttribute("aria-label", "Refresh");
+      panelEl.insertBefore(agentsLineEl, accountEl);
+      accountEl.append(userEl, logoutEl);
+    } else {
+      setNav(false);
+      toolbarEl.append(refreshEl);
+      refreshEl.removeAttribute("aria-label");
+      toolbarEl.after(agentsLineEl);
+      headerEl.append(userEl, logoutEl);
+    }
+    room();
+    fit();
+    moved();
+  }
+  phoneQuery.addEventListener("change", arrange);
+  arrange();
+})();
