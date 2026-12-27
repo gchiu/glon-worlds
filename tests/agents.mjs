@@ -14,7 +14,10 @@ await page.fill("#login-username", "alice");
 await page.fill("#login-password", "password123");
 await page.click("#login-button");
 const line = page.locator("#agents-line");
-const open = (name) => page.locator("#group-list").getByText(name, { exact: false }).first().click();
+const open = async (name) => {
+  if (await page.isVisible("#nav-toggle")) await page.click("#nav-toggle");      // on a phone the rooms are in a drawer
+  await page.locator("#group-list").getByText(name, { exact: false }).first().click();
+};
 await open(room);
 await line.locator(".agent-item").first().waitFor({ timeout: 8000 });
 const items = await line.locator(".agent-item").evaluateAll((all) => all.map((e) => [e.dataset.state, ...[...e.children].map((c) => c.textContent)]));
