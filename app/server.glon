@@ -673,8 +673,43 @@ gw/auth-after-check: func [request action urow] [
         ]
     ]
 ]
+;; In a block of its own, since the file's outer block is near the limit of 512
+;; values in one block.
+do [
+;; How long a person stays signed in, in seconds.  expires_at is when a session
+;; ends if nothing is done; each use moves it on, never past created_at plus the
+;; longest.  Both limits are looked at every time.  sessions.glon changes them.
+gw/session-idle: 28800
+gw/session-longest: 86400
+gw/session-limits: func [idle longest] [
+    either either json/number? idle [ json/number? longest ] [ 0 ] [
+        either either < idle 60 [ 1 ] [ either < longest idle [ 1 ] [ > longest 2592000 ] ] [
+            raise create-sin 'app 'session-limits "seconds: 60 <= idle <= longest <= 2592000"
+        ] [ gw/session-idle: idle gw/session-longest: longest none ]
+    ] [ raise create-sin 'app 'session-limits "two numbers of seconds are needed" ]
+]
+;; What the page does by itself is no use of the session: asking every two
+;; seconds for new messages, link previews (1) and pictures (6).  The page adds
+;; active=1 when the person has used the mouse or the keyboard.
+gw/session-used?: func [request action] [
+    either either = action 4 [ 1 ] [ = action 6 ] [ 0 ] [
+        either = action 1 [
+            either str-eq http/method request "GET" [
+                either str-eq gw/param http/query request "active" "" "1" [ 1 ] [ str-eq gw/param http/query request "after" "" "" ]
+            ] [ 0 ]
+        ] [ 1 ]
+    ]
+]
+gw/session-sql: func [request action key] [
+    valid: s/+ " = ? AND revoked_at IS NULL AND expires_at > strftime('%s','now') AND auth_sessions_v2.created_at + " s/+ s/from-int gw/session-longest " > strftime('%s','now') + 0"
+    either gw/session-used? request action [
+        s/+ "UPDATE auth_sessions_v2 SET expires_at = min(strftime('%s','now') + " s/+ s/from-int gw/session-idle s/+ ", created_at + " s/+ s/from-int gw/session-longest s/+ ") WHERE " s/+ key s/+ valid " AND EXISTS(SELECT 1 FROM users u WHERE u.id = user_id AND u.status = 'active') RETURNING user_id,(SELECT username FROM users WHERE id = user_id),(SELECT display_name FROM users WHERE id = user_id),(SELECT role FROM users WHERE id = user_id),'active',csrf_token,id"
+    ] [
+        s/+ "SELECT u.id,u.username,u.display_name,u.role,u.status,csrf_token,auth_sessions_v2.id FROM auth_sessions_v2 JOIN users u ON u.id = user_id WHERE auth_sessions_v2." s/+ key s/+ valid " AND u.status = 'active'"
+    ]
+]
 gw/auth-check-sid: func [request action sid] [
-    sqlite/prepare gw/users-db "SELECT u.id,u.username,u.display_name,u.role,u.status,s.csrf_token,s.id FROM auth_sessions_v2 s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > strftime('%s','now') AND u.status = 'active'"
+    sqlite/prepare gw/users-db gw/session-sql request action "id"
         func [st] [
             sqlite/bind-int st 1 sid func [b] [
                 sqlite/step st
@@ -712,7 +747,7 @@ gw/auth-check-token: func [request action token] [
     ] [
         sec/sha256 token func [bytes] [
             th: gw/auth-hex bytes
-            sqlite/prepare gw/users-db "SELECT u.id,u.username,u.display_name,u.role,u.status,s.csrf_token,s.id FROM auth_sessions_v2 s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > strftime('%s','now') AND u.status = 'active'"
+            sqlite/prepare gw/users-db gw/session-sql request action "token_hash"
                 func [st] [
                     sqlite/bind-text st 1 th func [b] [
                         sqlite/step st
@@ -747,6 +782,7 @@ gw/auth-check-token: func [request action token] [
                 ] func [e] [ gw/auth-error request 500 "prepare failed" ]
         ] func [e] [ gw/auth-error request 500 "token hash failed" ]
     ]
+]
 ]
 gw/auth-check: func [request action] [
     token: gw/auth-cookie-token request
@@ -960,11 +996,11 @@ gw/auth-register: func [request] [
 
 gw/auth-login-respond: func [request urow token csrf] [
     body: json/encode json/object gw/auth-pair "user" gw/auth-user-value urow gw/auth-pair "csrf" csrf none
-    cookie: s/+ "gw_session=" s/+ token "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600"
+    cookie: s/+ "gw_session=" s/+ token s/+ "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" s/from-int gw/session-longest
     http/respond-with request 200 "application/json; charset=utf-8" reduce [ "Set-Cookie" cookie ] body
 ]
 gw/auth-login-session: func [request urow token csrf th] [
-    sqlite/prepare gw/users-db "INSERT INTO auth_sessions_v2(user_id,token_hash,csrf_token,created_at,expires_at,revoked_at) VALUES (?,?,?,strftime('%s','now'),strftime('%s','now') + 3600,NULL) RETURNING id"
+    sqlite/prepare gw/users-db s/+ "INSERT INTO auth_sessions_v2(user_id,token_hash,csrf_token,created_at,expires_at,revoked_at) VALUES (?,?,?,strftime('%s','now'),strftime('%s','now') + " s/+ s/from-int gw/session-idle ",NULL) RETURNING id"
         func [st] [
             sqlite/bind-int st 1 block-at urow 0 func [b1] [
                 sqlite/bind-text st 2 th func [b2] [

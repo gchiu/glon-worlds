@@ -1,0 +1,11 @@
+;; examples/glon-worlds-g3b/sessions.glon - how long a person stays signed in.
+;;
+;; Load this after server.glon to change the two limits; without it the server
+;; uses the same 8 and 24 hours.  Seconds: first how long without any use, then
+;; how long at most after signing in.  60 <= first <= second <= 2592000 (30 days);
+;; with other values the server does not start.  It takes a restart, and then
+;; holds for sessions that are already open too: the second at once, the first
+;; from the next use.  Agent credentials have their own lifetimes.
+[
+gw/session-limits 28800 86400
+]

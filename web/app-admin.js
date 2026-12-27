@@ -1152,3 +1152,19 @@ if (typeof currentUser !== "undefined" && currentUser && !pmLoaded) {
     if (currentUser && !pmLoaded) loadPM();
   }, 0);
 }
+
+/* Asking for new messages does not by itself keep a session open.  Once a
+   minute at most, such a request says that the person has used the mouse or the
+   keyboard since the last time.  (index.html must stay under 65,536 bytes, so
+   this is here.) */
+let personActive = false;
+let activeToldAt = 0;
+["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(function (type) {
+  document.addEventListener(type, function () { personActive = true; }, { passive: true, capture: true });
+});
+window.activeMark = function () {
+  if (!personActive || Date.now() - activeToldAt < 60000) return "";
+  personActive = false;
+  activeToldAt = Date.now();
+  return "&active=1";
+};

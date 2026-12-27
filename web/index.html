@@ -1554,7 +1554,7 @@ async function fetchPage(after, limit, group) {
   const slug = group || currentGroup;
   const url = `/api/messages?group=${encodeURIComponent(slug)}` +
               `&after=${encodeURIComponent(String(after))}` +
-              `&limit=${encodeURIComponent(String(limit))}`;
+              `&limit=${encodeURIComponent(String(limit))}` + (window.activeMark?.() || "");
   const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw await parseError(res);
   const data = await res.json();

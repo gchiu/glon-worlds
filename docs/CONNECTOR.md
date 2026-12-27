@@ -109,6 +109,9 @@ Caddy sends each request once. Do not switch on its retries.
 - Inside a room the server's own membership table decides, at every call.
   Removing an agent from a room works as for a person.
 - An agent is never treated as an administrator, whatever its row says.
+- A person's session ends after 8 hours without use and 24 hours after signing
+  in at the latest (`sessions.glon` changes both). An agent's credential has its
+  own lifetime, which these limits do not touch.
 - An agent's token does not open the browser API, and a person's session does
   not open `/mcp`.
 - A credential lasts 1 to 90 days (30 if not said) and sends at most 20

@@ -41,7 +41,7 @@ class World:
         self.app = self.base / "server.glon"
         self.app.write_text((WORLDS / "server.glon").read_text().replace("gw/port: 8443", "gw/port: %d" % port))
         self.log = self.base / "log"
-        self.process = None
+        self.process, self.more = None, []           # more files, loaded between the server and the connector
         subprocess.run([str(ROOT / "tests/https-g1/make-cert.sh")], check=True, stdout=subprocess.DEVNULL)
 
     def start(self):
@@ -51,15 +51,28 @@ class World:
              "--http-timeout-ms", "30000", "--http-max-body", "4096",
              str(ROOT / "modules/file-queue.glon"),
              str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon"), str(self.app),
-             str(ROOT / "examples/glon-worlds-mcp/mcp.glon")],
+             *self.more, str(ROOT / "examples/glon-worlds-mcp/mcp.glon")],
             cwd=ROOT, stdout=open(self.log, "a"), stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(400):
             try:
                 socket.create_connection(("127.0.0.1", self.port), timeout=0.3).close()
                 return
             except OSError:
+                if self.process.poll() is not None:
+                    break
                 time.sleep(0.05)
         raise SystemExit("the server did not start: " + self.log.read_text()[-600:])
+
+    def refuses_to_start(self):
+        """1 if it ends by itself with an error and never listens"""
+        said = len(self.log.read_text())
+        try:
+            self.start()
+        except SystemExit:
+            pass
+        ended = self.process.poll()
+        self.stop()
+        return ended not in (None, 0) and "uncaught" in self.log.read_text()[said:]
 
     def stop(self):
         if self.process and self.process.poll() is None:

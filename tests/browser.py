@@ -78,10 +78,22 @@ def run(world):
                (problems[:3], counts))
 
 
+def idle(world):
+    """An open page asks for messages by itself; only a person at it keeps the session open."""
+    done = subprocess.run(["node", str(HERE / "idle.mjs"), "https://localhost:%d/" % world.port, "Lab"], capture_output=True, text=True, timeout=110)
+    if done.returncode:
+        raise SystemExit("the browser failed: " + done.stderr[-1500:])
+    seen = json.loads(done.stdout)
+    print("     ", seen)
+    expect("a page with nobody at it keeps asking, and never says that somebody is there", seen["alone"]["polls"] >= 40 and seen["alone"]["active"] == 0 and seen["open"], seen)
+    expect("one that is used says so, once a minute at most", [seen[k]["active"] for k in ("moved", "soon", "later", "after")] == [1, 0, 1, 0], seen)
+
+
 def main():
     world = Proxied(8661)
     try:
         run(world)
+        idle(world)
     finally:
         world.close()
     print("GLON_WORLDS_MCP_BROWSER", "FAIL" if FAILS else "PASS")
