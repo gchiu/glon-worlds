@@ -17,13 +17,13 @@ COMMIT=$(git rev-parse HEAD)
 P=$OUT/$NAME
 [ ! -e "$P" ] || { echo "$P exists; move it away" >&2; exit 1; }
 mkdir -p "$P/bin/glon-lib" "$P/app" "$P/web" "$P/clients" "$P/launcher" "$P/deploy" "$P/docs" "$P/licences"
-strip -o "$P/bin/glon" build/bin/glon
+strip --remove-section=.note.gnu.build-id -o "$P/bin/glon" build/bin/glon
 cp build/bin/glon-lib/*.glon "$P/bin/glon-lib/"
-cp app/*.glon build/runtime/modules/web.glon build/runtime/modules/json.glon "$P/app/"
-cp web/index.html web/app.css web/app-admin.js "$P/web/"
-cp clients/* "$P/clients/"; cp launcher/* "$P/launcher/"; cp deploy/* "$P/deploy/"; cp docs/*.md "$P/docs/"
+# Only files that Git knows: nothing that lies about by chance gets into a package.
+for folder in app web clients launcher deploy docs licences; do git ls-files "$folder" | while read -r f; do cp "$f" "$P/$folder/"; done; done
+cp build/runtime/modules/web.glon build/runtime/modules/json.glon "$P/app/"
 cp glon-worlds README.md VERSION "$P/"
-cp licences/* "$P/licences/"; cp build/runtime/third_party/civetweb/LICENSE.md "$P/licences/CIVETWEB.md"
+cp build/runtime/third_party/civetweb/LICENSE.md "$P/licences/CIVETWEB.md"
 cp build/runtime/release/OPENSSL-APACHE-2.0.txt "$P/licences/"
 { echo "version    $VERSION"; echo "source     $COMMIT"; echo "runtime    $(sed -n 's/^commit //p' runtime/PIN), with runtime/patches"
   echo "compiler   $(cc --version | head -1)"

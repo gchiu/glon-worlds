@@ -16,6 +16,7 @@ compiler and libraries give the same bytes: `BUILD-INFO` in the package names th
 |---|---|
 | `0001-request-headers` | the HTTP server kept 16 headers of a request and dropped the rest silently; now 48, and an error beyond that |
 | `0002-plain-loopback` | `--http-plain-loopback`: HTTP without a certificate, only on 127.0.0.1 or ::1 |
+| `0003-idle-wait` | with nobody asking, the server looked for work 1,000 times a second; now 50 times, and a request wakes it at once |
 
 ## Tests
 

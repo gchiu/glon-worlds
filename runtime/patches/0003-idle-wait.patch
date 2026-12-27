@@ -1,0 +1,33 @@
+--- a/glon_http.c
++++ b/glon_http.c
+@@ -1528,6 +1528,7 @@
+         (void)http_run_expression("[ http/task-mode: 1 ]", &oc);
+     }
+ 
++    unsigned quiet = 0;                    /* passes of the loop without a request */
+     while (!signal_stop_flag && !http.stop_requested && !http.fatal) {
+         if (cfg->max_requests && http.completed >= cfg->max_requests) break;
+ #ifdef _WIN32
+@@ -1539,8 +1540,21 @@
+             pthread_mutex_lock(&http.lock);
+             http_bridge_process();
+             if (!http.fatal && http_app_stopped()) http.stop_requested = 1;
++            /* Nobody has asked for half a second: look 50 times a second, not
++             * 1000.  A new request signals the condition, so it does not wait. */
++            quiet++;
++            for (unsigned i = 0; i < GLON_HTTP_MAX_BRIDGE_REQUESTS; i++)
++                if (http_bridge[i].state != BRIDGE_EMPTY) quiet = 0;
++            if (quiet > 500) {
++                struct timespec ts;
++                clock_gettime(CLOCK_REALTIME, &ts);
++                ts.tv_nsec += 20000000L;
++                if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
++                pthread_cond_timedwait(&http_bridge_cond, &http.lock, &ts);
++                quiet = 501;
++            }
+             pthread_mutex_unlock(&http.lock);
+-            usleep(1000);
++            if (quiet <= 500) usleep(1000);
+         } else {
+             usleep(10000);
+         }

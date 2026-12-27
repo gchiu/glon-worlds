@@ -79,7 +79,7 @@ TOP, DATA = BASE / "work" / NAME, BASE / "work/data"
 COMMAND = INSIDE + "/" + NAME + "/glon-worlds"
 
 
-def glon-worlds(*words, **more):
+def command(*words, **more):
     return run(COMMAND, *words, **more)
 
 
@@ -161,13 +161,13 @@ def main():
         expect("the bare root has no Python, OpenSSL, curl, SQLite or source tree", "/usr/bin/" not in out and "glon-worlds-dp1" not in out, out)
 
     # -- setup
-    expect("before setup, commands say what to do", "glon-worlds setup" in glon-worlds("start")[1])
-    expect("a short password is refused, and nothing is left", glon-worlds("setup", "--port", str(PORT), password="short")[0] == 1 and not DATA.exists())
-    began = time.time(); code, out = glon-worlds("setup", "--port", str(PORT)); measures["setup"] = "%.1f s" % (time.time() - began)
+    expect("before setup, commands say what to do", "glon-worlds setup" in command("start")[1])
+    expect("a short password is refused, and nothing is left", command("setup", "--port", str(PORT), password="short")[0] == 1 and not DATA.exists())
+    began = time.time(); code, out = command("setup", "--port", str(PORT)); measures["setup"] = "%.1f s" % (time.time() - began)
     expect("setup makes everything and starts", code == 0 and "Ready." in out, out)
     if code:
         return
-    expect("a second setup is refused", glon-worlds("setup", "--port", str(PORT))[0] == 1)
+    expect("a second setup is refused", command("setup", "--port", str(PORT))[0] == 1)
     expect("the data is readable by its owner only", not [f for f in DATA.rglob("*") if f.stat().st_mode & 0o077] and not DATA.stat().st_mode & 0o077)
     listeners = subprocess.run(["ss", "-Hltn", "sport = :%d" % PORT], capture_output=True, text=True).stdout.split()
     expect("it listens on 127.0.0.1 only", listeners[3] == "127.0.0.1:%d" % PORT and len(listeners) <= 6, listeners)
@@ -194,9 +194,9 @@ def main():
     # -- rooms and agents
     admin.post("/api/groups", {"action": "create", "slug": "closed", "name": "Closed"})
     admin.say("secret of the closed room", "closed")
-    code, out = glon-worlds("agent", "add", "agent-one"); code2, out2 = glon-worlds("agent", "add", "agent-two", "--scopes", "read,join", "--days", "7")
+    code, out = command("agent", "add", "agent-one"); code2, out2 = command("agent", "add", "agent-two", "--scopes", "read,join", "--days", "7")
     expect("agents get credentials", code == code2 == 0, out + out2)
-    expect("a name that is no agent's is refused", glon-worlds("agent", "add", "admin")[0] == 1 and glon-worlds("agent", "add", "agent-x", "--days", "91")[0] == 1)
+    expect("a name that is no agent's is refused", command("agent", "add", "admin")[0] == 1 and command("agent", "add", "agent-x", "--days", "91")[0] == 1)
     one, two = Agent("agent-one"), Agent("agent-two")
     base = (DATA / "io/users.db").read_bytes() + b"".join(f.read_bytes() for f in (DATA / "io").glob("users.db-*"))
     expect("the database does not hold the tokens themselves", one.token.encode() not in base)
@@ -246,7 +246,7 @@ def main():
     # -- many at once
     writers = {}
     for i in range(5):
-        glon-worlds("agent", "add", "agent-w%d" % i); writers["agent-w%d" % i] = Agent("agent-w%d" % i); writers["agent-w%d" % i].call("join_room", room="workshop")
+        command("agent", "add", "agent-w%d" % i); writers["agent-w%d" % i] = Agent("agent-w%d" % i); writers["agent-w%d" % i].call("join_room", room="workshop")
     before, start = len(dana.read()), threading.Barrier(7)
 
     def write(name):
@@ -274,35 +274,35 @@ def main():
 
     # -- the end of a credential
     old = one.token
-    expect("a renewed credential works, and the old one has ended", glon-worlds("agent", "renew", "agent-one", "5")[0] == 0 and Agent("agent-one").call("whoami")[0] is True
+    expect("a renewed credential works, and the old one has ended", command("agent", "renew", "agent-one", "5")[0] == 0 and Agent("agent-one").call("whoami")[0] is True
            and one.raw("whoami")[0] == 401 and old != Agent("agent-one").token)
     held = Agent("agent-two")
-    expect("a revoked one is refused at once; what the agent wrote stays", glon-worlds("agent", "revoke", "agent-two")[0] == 0 and held.raw("whoami")[0] == 401)
-    code, out = glon-worlds("agent", "list")
+    expect("a revoked one is refused at once; what the agent wrote stays", command("agent", "revoke", "agent-two")[0] == 0 and held.raw("whoami")[0] == 401)
+    code, out = command("agent", "list")
     expect("the list shows both", code == 0 and re.search(r"agent-two +revoked", out) and re.search(r"agent-one +active", out), out)
 
     # -- restart, backup, recovery
     everything = dana.read()
-    expect("stop and start: the messages, the person's session and the credential remain", glon-worlds("stop")[0] == 0 and glon-worlds("status")[0] == 3
-           and glon-worlds("start")[0] == 0 and dana.read() == everything and Agent("agent-one").call("whoami")[0] is True)
+    expect("stop and start: the messages, the person's session and the credential remain", command("stop")[0] == 0 and command("status")[0] == 3
+           and command("start")[0] == 0 and dana.read() == everything and Agent("agent-one").call("whoami")[0] is True)
     os.kill(pid(), 9); time.sleep(0.3)
-    code, out = glon-worlds("start")
+    code, out = command("start")
     expect("killed in the middle: the same", code == 0 and dana.read() == everything, out)
-    code, out = glon-worlds("backup", INSIDE + "/b.tar.gz")
+    code, out = command("backup", INSIDE + "/b.tar.gz")
     with subprocess.Popen(["tar", "-xzOf", str(BASE / "work/b.tar.gz")], stdout=subprocess.PIPE) as p:
         content = p.stdout.read()
     expect("a backup while it runs, without the tokens", code == 0 and Agent("agent-one").token.encode() not in content, out)
     dana.say("after the backup")
-    expect("no restore while it runs", glon-worlds("restore", INSIDE + "/b.tar.gz")[0] == 1)
-    glon-worlds("stop")
+    expect("no restore while it runs", command("restore", INSIDE + "/b.tar.gz")[0] == 1)
+    command("stop")
     (BASE / "work/bad.tar.gz").write_bytes(b"no archive")
-    expect("a wrong file is refused and changes nothing", glon-worlds("restore", INSIDE + "/bad.tar.gz")[0] == 1 and (DATA / "io/users.db").exists())
-    code, out = glon-worlds("restore", INSIDE + "/b.tar.gz"); glon-worlds("start")
+    expect("a wrong file is refused and changes nothing", command("restore", INSIDE + "/bad.tar.gz")[0] == 1 and (DATA / "io/users.db").exists())
+    code, out = command("restore", INSIDE + "/b.tar.gz"); command("start")
     expect("restored: exactly the messages of the backup", code == 0 and dana.read() == everything and list(DATA.glob("before-restore-*")), out)
-    code, out = glon-worlds("new-admin", "second", password="another good password")
+    code, out = command("new-admin", "second", password="another good password")
     expect("a lost password: a new administrator", code == 0 and Person("second", "another good password").get("/api/agents")[0] == 200, out)
     expect("the server's log has no message, password or token", not re.search(rb"gwa_|horse|flood", (DATA / "server.log").read_bytes()))
-    code, out = glon-worlds("demo", "--scripted", password="another good password")
+    code, out = command("demo", "--scripted", password="another good password")
     expect("the demonstration without a model", code == 0 and "agent-one: Agreed." in out, out)
 
     # -- behind a proxy, as docs/HTTPS.md says
@@ -330,18 +330,18 @@ def main():
     # -- measures
     times = []
     for _ in range(7):
-        glon-worlds("stop"); began = time.time(); glon-worlds("start"); times.append(time.time() - began)
+        command("stop"); began = time.time(); command("start"); times.append(time.time() - began)
     web("GET", "/"); measures["start (median of 7, until it answers)"] = "%.2f s" % statistics.median(times)
     measures["memory, idle after a start"] = "%.0f MB" % memory()
 
     # -- removal
     (TOP / "mine.txt").write_text("mine")
-    code, out = glon-worlds("uninstall")
+    code, out = command("uninstall")
     expect("uninstall stops it, keeps the data and files that are not ours", code == 0 and DATA.exists() and [f.name for f in TOP.rglob("*")] == ["mine.txt"], out)
     os.remove(TOP / "mine.txt"); os.rmdir(TOP); run("tar", "-xzf", ARCHIVE.name)
-    expect("unpacked again, it goes on with the same data", glon-worlds("start")[0] == 0 and dana.read()[:len(everything)] == everything)
-    expect("--purge asks first", glon-worlds("uninstall", "--purge", stdin="no\n")[0] == 1 and DATA.exists())
-    expect("and then removes everything", glon-worlds("uninstall", "--purge", stdin="delete\n")[0] == 0 and not DATA.exists() and not TOP.exists())
+    expect("unpacked again, it goes on with the same data", command("start")[0] == 0 and dana.read()[:len(everything)] == everything)
+    expect("--purge asks first", command("uninstall", "--purge", stdin="no\n")[0] == 1 and DATA.exists())
+    expect("and then removes everything", command("uninstall", "--purge", stdin="delete\n")[0] == 0 and not DATA.exists() and not TOP.exists())
 
 
 try:
