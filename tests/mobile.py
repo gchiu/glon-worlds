@@ -1,11 +1,12 @@
 """The page on phones, in real browser engines: Chromium as on Android, WebKit as on an iPhone, Firefox; upright and on the side.
 
-    python3 tests/glon-worlds-mcp/mobile.py [SHOTS-DIRECTORY]
+    python3 tests/mobile.py [SHOTS-DIRECTORY]
 
 Needs the Python package playwright with its Chromium and WebKit.  A real on-screen keyboard cannot be had here: for Android the page is made
 lower, which is what `interactive-widget=resizes-content` asks for; for an iPhone window.visualViewport says so, as there.
 BASE=COMMIT names the version that a wide screen is compared with (default: the commit before this page): each element must be where it was.
 """
+import base64
 import os
 import pathlib
 import signal
@@ -16,8 +17,9 @@ from playwright.sync_api import sync_playwright
 
 from worlds import FAILS, ROOT, World, expect
 
-WEB = "examples/glon-worlds-g3b/web/"
-BASE = os.environ.get("BASE", "16d6910b")
+WEB = "web/"
+PICTURE = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+BASE = os.environ.get("MOBILE_BASE", "174b8a9")             # the last version before the page for phones
 SHOTS = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 LONG = ["A report of the usual length. " * 12, "https://example.com/" + "a-very-long-address/" * 15, "W" * 700,
         "```python\n" + "value = compute_something_with_a_long_name(argument_one, argument_two, argument_three)\n" * 5 + "```",
@@ -154,7 +156,7 @@ def phone(world, kind, apple, browser, name, device, side):
     # 5: the picture
     a, s, t = (page.eval_on_selector(q, BOX) for q in (".attach", "#send-button", "#text"))
     ok("the paper clip is between the box and Send, on one line", t[2] <= a[0] and a[2] <= s[0] and abs(a[3] - s[3]) < 2 and abs(a[3] - t[3]) < 2 and a[2] - a[0] <= 48, (t, a, s))
-    picture = {"name": "a picture with a rather long name for a phone.png", "mimeType": "image/png", "buffer": (ROOT / "tests/support/glon-worlds-w5.7.3/deploy/glon-worlds/pwa/icons/icon-192.png").read_bytes()}
+    picture = {"name": "a picture with a rather long name for a phone.png", "mimeType": "image/png", "buffer": PICTURE}
     page.set_input_files("#image", picture)
     ok("the chosen picture is named, and fits", page.is_visible("#attach-chosen") and "KB" in page.inner_text("#attach-name") and not wide(page), wide(page))
     page.tap("#attach-remove")

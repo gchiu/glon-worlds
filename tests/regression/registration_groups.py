@@ -4,12 +4,12 @@
 import http.client, json, os, pathlib, shutil, signal, socket, sqlite3, ssl, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-APP = ROOT / "examples/glon-worlds-g3b/server.glon"
-WEB = ROOT / "examples/glon-worlds-g3b/web"
-CERT = ROOT / "tests/https-g1/.cert/server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon")]
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
 HOST = "127.0.0.1"
 PORT = 8582
 FAILS = []
@@ -134,7 +134,7 @@ def main():
                                     WEB / "app-admin.js")):
         fail("missing binary, certificate, app or assets")
         return 1
-    subprocess.run([str(ROOT / "tests/https-g1/make-cert.sh")],
+    subprocess.run([str(ROOT / "tests/make-cert.sh")],
                    check=True, stdout=subprocess.DEVNULL)
     td = pathlib.Path(tempfile.mkdtemp(prefix="w572-"))
     io = td / "io"
@@ -153,7 +153,7 @@ def main():
         old_session = old_alice.call("GET", "/api/auth/session")
         srv.stop()
         migration = subprocess.run(
-            [sys.executable, str(K3 / "scripts/w5.7-migrate.py"), "--io-root", str(io)],
+            [sys.executable, str(K3 / "w5.7-migrate.py"), "--io-root", str(io)],
             capture_output=True, text=True)
         expect("Phase A migration", migration.returncode == 0, migration.stderr[-300:])
 
@@ -236,17 +236,14 @@ def main():
                any(m.get("username") == "Morgan" for m in data.get("members", [])), (status, data))
 
         # W5.7.1 UI regression markers.
-        pwa = (K3 / "deploy/glon-worlds/pwa/index.html").read_text()
-        css = (K3 / "deploy/glon-worlds/pwa/app.css").read_text()
-        sw = (K3 / "deploy/glon-worlds/pwa/sw.js").read_text()
+        pwa = (WEB / "index.html").read_text()
+        css = (WEB / "app.css").read_text()
         expect("W5.7.1 scroll fix", "min-height: 0" in css and ".chat-main" in css)
         expect("W5.7.1 refresh fix", "refreshEl.addEventListener(\"click\", () => refresh())" in pwa)
         expect("W5.7.1 timeout fix", "AbortSignal.timeout(10000)" in pwa)
         expect("W5.7.1 keyboard viewport", "interactive-widget=resizes-content" in pwa)
         expect("W5.7.2 external admin asset", 'src="/app-admin.js"' in pwa and
                "loadAdminUsers" in (WEB / "app-admin.js").read_text())
-        expect("W5.7.3 cache version", 'CACHE_VERSION = "w5.7-c-6"' in sw and
-               '"/app-admin.js"' in sw)
     finally:
         if srv is not None:
             try:

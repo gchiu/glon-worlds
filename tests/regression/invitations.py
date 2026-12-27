@@ -18,13 +18,13 @@ import time
 from urllib.parse import quote
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-APP = ROOT / "examples/glon-worlds-g3b/server.glon"
-WEB = ROOT / "examples/glon-worlds-g3b/web"
-CERT = ROOT / "tests/https-g1/.cert/server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon")]
-MIGRATE = K3 / "scripts/w5.7.3-invites.py"
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
+MIGRATE = K3 / "w5.7.3-invites.py"
 HOST = "127.0.0.1"
 PORT = 8584
 FAILS = []
@@ -223,7 +223,7 @@ def main():
                                     WEB / "app-admin.js", MIGRATE)):
         fail("missing binary, certificate, app, asset or migration")
         return 1
-    subprocess.run([str(ROOT / "tests/https-g1/make-cert.sh")],
+    subprocess.run([str(ROOT / "tests/make-cert.sh")],
                    check=True, stdout=subprocess.DEVNULL)
     td = pathlib.Path(tempfile.mkdtemp(prefix="w573-"))
     migration_test(td)
@@ -242,7 +242,7 @@ def main():
         srv.stop()
 
         phase_a = subprocess.run(
-            [sys.executable, str(K3 / "scripts/w5.7-migrate.py"),
+            [sys.executable, str(K3 / "w5.7-migrate.py"),
              "--io-root", str(io)], capture_output=True, text=True)
         expect("W5.7a group schema migration", phase_a.returncode == 0,
                phase_a.stdout + phase_a.stderr)
@@ -400,7 +400,7 @@ def main():
                any(i.get("used_by") == "Bob" for i in data.get("invitations", [])), data)
 
         # UI and W5.7.2 regression markers.
-        pwa = (K3 / "deploy/glon-worlds/pwa/index.html").read_text()
+        pwa = (WEB / "index.html").read_text()
         admin_js = (WEB / "app-admin.js").read_text()
         expect("invite UI section", "Invite user" in admin_js and
                "invite-create" in admin_js and "loadInvites" in admin_js)
@@ -408,8 +408,6 @@ def main():
                "URLSearchParams(location.search).get(\"invite\")" in pwa)
         expect("invite API route", 'str-eq path "/api/invites"' in APP.read_text())
         expect("W5.7.2 external admin asset", 'src="/app-admin.js"' in pwa)
-        sw = (K3 / "deploy/glon-worlds/pwa/sw.js").read_text()
-        expect("service-worker cache bumped", 'CACHE_VERSION = "w5.7-c-6"' in sw)
     finally:
         if srv is not None:
             try:

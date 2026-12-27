@@ -1,0 +1,3 @@
+build/
+tests/.cert/
+__pycache__/

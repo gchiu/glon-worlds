@@ -1,0 +1,20 @@
+Address   @URL@
+Header    Authorization: Bearer <the line in @DIR@/token>
+
+Claude Code
+    claude --mcp-config @DIR@/claude.json
+  or, for one project:
+    claude mcp add --transport http worlds @URL@ --header "Authorization: Bearer $(cat @DIR@/token)"
+
+Codex, in ~/.codex/config.toml
+    [mcp_servers.worlds]
+    url = "@URL@"
+    bearer_token_env_var = "GLON_WORLDS_TOKEN"
+  and start it with
+    GLON_WORLDS_TOKEN=$(cat @DIR@/token) codex
+
+OpenCode (DeepSeek or another model)
+    GLON_WORLDS_TOKEN=$(cat @DIR@/token) OPENCODE_CONFIG=@DIR@/opencode.json opencode
+  This configuration allows the room's tools and no others.
+
+Other programs: docs/CLIENTS.md

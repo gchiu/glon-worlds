@@ -1,0 +1,104 @@
+diff --git a/glon.c b/glon.c
+index 8d21e50..70dfd75 100644
+--- a/glon.c
++++ b/glon.c
+@@ -328,7 +328,7 @@ static void module_usage(void) {
+ #endif
+ #ifdef GLON_MODULE_HTTP
+     fprintf(stderr,
+-        " [--http-cert FILE] [--http-bind ADDR] [--http-max-requests N]\n"
++        " [--http-cert FILE | --http-plain-loopback] [--http-bind ADDR] [--http-max-requests N]\n"
+         "            [--http-timeout-ms N] [--http-max-request-size N]\n"
+         "            [--http-max-body N] [--http-keep-alive] [--http-report]\n"
+         "            [--http-stop-event NAME] [--http-threads N]\n"
+@@ -395,6 +395,8 @@ static int parse_module_options(int argc, char **argv, int *first_file,
+         else if (!strcmp(a, "--http-cert")) {
+             if (++i >= argc) return -1;
+             o->http.cert = argv[i];
++        } else if (!strcmp(a, "--http-plain-loopback")) {
++            o->http.plain_loopback = 1;
+         } else if (!strcmp(a, "--http-bind")) {
+             if (++i >= argc || !argv[i][0]) return -1;
+             o->http.bind = argv[i];
+diff --git a/glon_http.c b/glon_http.c
+index dfb2831..c7240f2 100644
+--- a/glon_http.c
++++ b/glon_http.c
+@@ -1396,7 +1396,18 @@ int glon_http_run(const glon_http_config *cfg, int report,
+     if (lr < 0) return -1;
+     if (lr == 0) return 0;                 /* application did not listen */
+ 
+-    if (!cfg->cert || !cfg->cert[0]) {
++    if (cfg->plain_loopback) {
++        /* For a server on the user's own computer, or behind a proxy there.
++         * Never beside a certificate, never on another address. */
++        if (cfg->cert && cfg->cert[0]) {
++            snprintf(err, errcap, "--http-plain-loopback and --http-cert exclude each other");
++            return -1;
++        }
++        if (strcmp(cfg->bind, "127.0.0.1") && strcmp(cfg->bind, "[::1]")) {
++            snprintf(err, errcap, "--http-plain-loopback needs --http-bind 127.0.0.1 or [::1]");
++            return -1;
++        }
++    } else if (!cfg->cert || !cfg->cert[0]) {
+         snprintf(err, errcap,
+                  "the application configured a listener but --http-cert was not supplied");
+         return -1;
+@@ -1443,7 +1454,8 @@ int glon_http_run(const glon_http_config *cfg, int report,
+ #endif
+ 
+     char ports[256];
+-    snprintf(ports, sizeof ports, "%s:%d%s", cfg->bind, port, "s");
++    snprintf(ports, sizeof ports, "%s:%d%s", cfg->bind, port,
++             cfg->plain_loopback ? "" : "s");
+ 
+     char timeout[32], maxreq[32], nthreads_buf[32];
+     snprintf(timeout, sizeof timeout, "%u", cfg->request_timeout_ms);
+@@ -1460,11 +1472,11 @@ int glon_http_run(const glon_http_config *cfg, int report,
+         "enable_keep_alive", keep_alive ? "yes" : "no",
+         "request_timeout_ms", timeout,
+         "max_request_size", maxreq,
+-        "ssl_certificate", cfg->cert,
+         "document_root", ".",
+         "decode_url", "yes",
+         /* Small HTTPS responses otherwise wait on Nagle/delayed ACK (~40 ms). */
+         "tcp_nodelay", "1",
++        cfg->plain_loopback ? NULL : "ssl_certificate", cfg->cert,
+         NULL
+     };
+ 
+@@ -1490,8 +1502,10 @@ int glon_http_run(const glon_http_config *cfg, int report,
+     struct mg_context *ctx = mg_start(&callbacks, NULL, options);
+     if (!ctx) {
+         snprintf(err, errcap,
+-                 "HTTPS listener could not start (bind/TLS configuration failed); "
+-                 "no insecure fallback was attempted");
++                 cfg->plain_loopback
++                 ? "HTTP listener could not start (is the port in use?)"
++                 : "HTTPS listener could not start (bind/TLS configuration failed); "
++                   "no insecure fallback was attempted");
+ #ifdef _WIN32
+         signal(SIGINT, SIG_DFL);
+         signal(SIGTERM, SIG_DFL);
+@@ -1506,7 +1520,8 @@ int glon_http_run(const glon_http_config *cfg, int report,
+         pthread_mutex_destroy(&http.lock);
+         return -1;
+     }
+-    fprintf(stderr, "glon: http: listening on https://%s:%d\n", cfg->bind, port);
++    fprintf(stderr, "glon: http: listening on %s://%s:%d\n",
++            cfg->plain_loopback ? "http" : "https", cfg->bind, port);
+ 
+     if (http.cfg.task_mode) {
+         r0_s1_outcome oc;
+diff --git a/glon_http.h b/glon_http.h
+index 0368cef..e81b1eb 100644
+--- a/glon_http.h
++++ b/glon_http.h
+@@ -59,6 +59,7 @@ typedef int (*glon_http_pump_fn)(void *user);
+ typedef struct {
+     const char *bind;              /* listening address; default 127.0.0.1 */
+     const char *cert;              /* combined PEM certificate + private key */
++    int plain_loopback;            /* HTTP without TLS, only on 127.0.0.1 or ::1 */
+     unsigned max_requests;         /* 0 = run until signal / http/stop */
+     unsigned request_timeout_ms;   /* per-connection idle timeout */
+     unsigned max_request_size;     /* CivetWeb header/request bound */

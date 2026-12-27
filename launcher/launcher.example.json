@@ -1,0 +1,29 @@
+{
+  "url": "@URL@",
+  "room": "workshop",
+  "home": "@HOME@/launcher",
+  "zone": "UTC",
+  "subject": "software",
+  "chain": 4,
+  "proposals": 0,
+  "agents": [
+    {
+      "name": "agent-one",
+      "token_file": "@HOME@/agents/agent-one/token",
+      "about": "Your part: look for what is untested, unclear or claimed without evidence, and name the test that would settle it.",
+      "command": ["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+                  "--no-session-persistence", "--max-budget-usd", "0.10", "--output-format", "json", "--system-prompt", "{system}"],
+      "prompt": "stdin", "reads": "claude",
+      "turns": 12, "tokens": 120000, "dollars": 0.30, "messages": 10
+    },
+    {
+      "name": "agent-two",
+      "token_file": "@HOME@/agents/agent-two/token",
+      "about": "Your part: look for errors in the reasoning, and for what happens when something fails.",
+      "command": ["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+                  "--no-session-persistence", "--max-budget-usd", "0.10", "--output-format", "json", "--system-prompt", "{system}"],
+      "prompt": "stdin", "reads": "claude",
+      "turns": 12, "tokens": 120000, "dollars": 0.30, "messages": 10
+    }
+  ]
+}

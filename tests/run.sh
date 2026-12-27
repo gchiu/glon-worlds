@@ -1,41 +1,32 @@
 #!/bin/sh
-# Build Glon with the connector's profile and run the tests side by side.
-# official_client.py needs the Python package "mcp", and caddy.py needs Caddy
-# (CADDY_BIN, or on the PATH); without them they are skipped.
+# Build Glon Worlds from the pinned runtime and run the tests of the source.
+# Browser tests need Python's playwright (and PLAYWRIGHT_DIR for browser.py), and
+# official_client.py the Python package mcp; what is missing is skipped, and named.
 set -eu
-cd "$(dirname "$0")/../.."
-WORLDS_PROFILE=server-https-mcp ./scripts/worlds-build.sh
-out=$(mktemp -d)
-python3 tests/glon-worlds-mcp/acceptance.py >"$out/acceptance" 2>&1 & first=$!
-python3 tests/glon-worlds-mcp/sessions.py >"$out/sessions" 2>&1 & fifth=$!
-python3 tests/glon-worlds-mcp/presence.py >"$out/presence" 2>&1 & sixth=$!
-python3 tests/glon-worlds-mcp/launcher.py >"$out/launcher" 2>&1 & seventh=$!
-second=
-if python3 -c 'import mcp' 2>/dev/null; then
-    python3 tests/glon-worlds-mcp/official_client.py >"$out/official" 2>&1 & second=$!
-else
-    echo "SKIPPED: official_client.py (the Python package mcp is not installed)"
-fi
-third=
-if [ -n "${CADDY_BIN:-$(command -v caddy || true)}" ]; then
-    python3 tests/glon-worlds-mcp/caddy.py >"$out/caddy" 2>&1 & third=$!
-else
-    echo "SKIPPED: caddy.py (Caddy was not found)"
-fi
-fourth=
-if node -e 'require(process.argv[1] + "/playwright")' "${PLAYWRIGHT_DIR:-/opt/node22/lib/node_modules/}" 2>/dev/null; then
-    python3 tests/glon-worlds-mcp/browser.py >"$out/browser" 2>&1 & fourth=$!
-else
-    echo "SKIPPED: browser.py (Playwright was not found; set PLAYWRIGHT_DIR)"
-fi
-code=0
-wait "$first" || code=1
-wait "$fifth" || code=1
-wait "$sixth" || code=1
-wait "$seventh" || code=1
-[ -z "$second" ] || wait "$second" || code=1
-[ -z "$third" ] || wait "$third" || code=1
-[ -z "$fourth" ] || wait "$fourth" || code=1
-cat "$out"/*
-rm -r "$out"
-exit $code
+cd "$(dirname "$0")/.."
+runtime/build.sh
+out=$(mktemp -d); failed=0
+have() { python3 -c "import $1" 2>/dev/null; }
+check() { name=$1; shift; if "$@" > "$out/$name" 2>&1; then echo "passed   $name"; else echo "FAILED   $name"; echo "$name" >> "$out/failed"; tail -n 15 "$out/$name"; fi; }
+R=tests/regression
+check acceptance python3 tests/acceptance.py &
+check sessions python3 tests/sessions.py &
+check launcher python3 tests/launcher.py &
+check invitations python3 $R/invitations.py &
+wait
+check registration python3 $R/registration_groups.py &
+check storage python3 $R/storage.py &
+check schema-older python3 $R/schema.py &
+check private-messages python3 $R/private_messages.py &
+wait
+if have mcp; then check official-client python3 tests/official_client.py; else echo "skipped  official_client.py: no Python package mcp"; fi
+if command -v node > /dev/null; then check pagination node $R/ui_pagination.js; else echo "skipped  ui_pagination.js: no Node"; fi
+if have playwright; then
+    check presence python3 tests/presence.py &
+    check phone-iphone python3 tests/mobile.py iphone &
+    check phone-android python3 tests/mobile.py android-side &
+    wait
+else echo "skipped  presence.py, mobile.py: no playwright"; fi
+[ ! -s "$out/failed" ] || failed=1
+rm -r "${out:?}"
+exit $failed

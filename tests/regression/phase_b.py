@@ -15,13 +15,13 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-SCRIPT = K3 / "scripts" / "w5.7-migrate.py"
-APP = ROOT / "examples" / "glon-worlds-g3b" / "server.glon"
-WEB = ROOT / "examples" / "glon-worlds-g3b" / "web" / "index.html"
-CERT = ROOT / "tests" / "https-g1" / ".cert" / "server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules" / "web.glon"), str(ROOT / "modules" / "json.glon")]
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+SCRIPT = K3 / "w5.7-migrate.py"
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web/index.html"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
 HOST = "127.0.0.1"
 PORT = 8451
 IMAGE = "a" * 32
@@ -158,7 +158,7 @@ def main():
     if not all(p.exists() for p in (GLON, CERT, APP, WEB)):
         fail("missing binary, certificate, app or browser asset")
         raise SystemExit(1)
-    subprocess.run([str(ROOT / "tests" / "https-g1" / "make-cert.sh")],
+    subprocess.run([str(ROOT / "tests/make-cert.sh")],
                    check=True, stdout=subprocess.DEVNULL)
     td = pathlib.Path(tempfile.mkdtemp(prefix="w57b-"))
     io = td / "io"

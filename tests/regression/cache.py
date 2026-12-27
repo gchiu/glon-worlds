@@ -21,12 +21,12 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-APP = ROOT / "examples/glon-worlds-g3b/server.glon"
-WEB = ROOT / "examples/glon-worlds-g3b/web"
-CERT = ROOT / "tests/https-g1/.cert/server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon")]
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
 HOST = "127.0.0.1"
 PORT = 8586
 LOGINS = 128
@@ -115,7 +115,7 @@ def main():
                                     WEB / "app-admin.js")):
         fail("missing binary, certificate, app or assets")
         return 1
-    subprocess.run([str(ROOT / "tests/https-g1/make-cert.sh")],
+    subprocess.run([str(ROOT / "tests/make-cert.sh")],
                    check=True, stdout=subprocess.DEVNULL)
     td = pathlib.Path(tempfile.mkdtemp(prefix="w573cache-"))
     io = td / "io"

@@ -1,6 +1,6 @@
 """The launcher: its rules, and the whole of it with a real Glon Worlds and a made-up model.
 
-    python3 tests/glon-worlds-mcp/launcher.py
+    python3 tests/launcher.py
 """
 import datetime
 import importlib.util
@@ -13,7 +13,7 @@ import time
 from worlds import CERT, FAILS, ROOT, World, expect
 
 os.environ["SSL_CERT_FILE"] = str(CERT)
-spec = importlib.util.spec_from_file_location("glon_launcher", ROOT / "examples/glon-worlds-mcp/launcher/launcher.py")
+spec = importlib.util.spec_from_file_location("glon_launcher", ROOT / "launcher/launcher.py")
 L = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(L)
 
@@ -109,7 +109,7 @@ def whole(world):
                        "command": [sys.executable, str(base / "model.py"), str(base), name]})
     builder = world.agent("agent-builder", ["lab"])
     builder.call("join_room", room="lab")
-    config = {"home": str(base / "home"), "url": "https://localhost:%d" % world.port, "room": "lab", "settle": 0, "chain": 3,
+    config = {"home": str(base / "home"), "url": "https://localhost:%d" % world.port, "room": "lab", "settle": 0, "zone": "Pacific/Auckland", "chain": 3,
               "sources": ["agent-builder"], "min_free_mb": 0, "agents": agents}
     (base / "config.json").write_text(json.dumps(config))
     os.environ["SECRET_OF_OURS"] = "x"

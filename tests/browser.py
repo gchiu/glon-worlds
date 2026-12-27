@@ -1,6 +1,6 @@
 """A person posts again and again in a real browser while two MCP agents read and write.
 
-    python3 tests/glon-worlds-mcp/browser.py
+    python3 tests/browser.py
 
 Once connected directly, and once through Caddy if there is one (CADDY_BIN).
 Needs Node and Playwright with Chromium (PLAYWRIGHT_DIR: where it is installed).

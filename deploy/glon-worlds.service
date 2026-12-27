@@ -1,0 +1,14 @@
+# ~/.config/systemd/user/glon-worlds.service -- see docs/HTTPS.md
+[Unit]
+Description=Glon Worlds
+
+[Service]
+Type=forking
+# The folder where you unpacked Glon Worlds; %h is your home folder.
+ExecStart=%h/glon-worlds/glon-worlds start
+ExecStop=%h/glon-worlds/glon-worlds stop
+PIDFile=%h/.glon-worlds/run/server.pid
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

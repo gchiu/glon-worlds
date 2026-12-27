@@ -12,8 +12,8 @@ const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "../..");
-const INDEX = path.join(ROOT, "examples/glon-worlds-g3b/web/index.html");
-const ADMIN = path.join(ROOT, "examples/glon-worlds-g3b/web/app-admin.js");
+const INDEX = path.join(ROOT, "web/index.html");
+const ADMIN = path.join(ROOT, "web/app-admin.js");
 const PAGE = 32;
 let FAILS = 0;
 let PASSES = 0;

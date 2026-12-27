@@ -3,12 +3,12 @@
 import http.client, json, os, pathlib, shutil, signal, socket, sqlite3, ssl, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-APP = ROOT / "examples/glon-worlds-g3b/server.glon"
-WEB = ROOT / "examples/glon-worlds-g3b/web/index.html"
-CERT = ROOT / "tests/https-g1/.cert/server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon")]
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web/index.html"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
 HOST = "127.0.0.1"; PORT = 8542
 FAILS = []
 
@@ -79,7 +79,7 @@ IMAGE="e"*32
 def main():
     if not all(p.exists() for p in (GLON,CERT,APP,WEB)):
         fail("missing binary/cert/app"); return 1
-    subprocess.run([str(ROOT/"tests/https-g1/make-cert.sh")],check=True,stdout=subprocess.DEVNULL)
+    subprocess.run([str(ROOT/"tests/make-cert.sh")],check=True,stdout=subprocess.DEVNULL)
     td=pathlib.Path(tempfile.mkdtemp(prefix="w57e-")); io=td/"io"; (io/"web").mkdir(parents=True)
     shutil.copyfile(WEB,io/"web/index.html"); shutil.copyfile(WEB.parent/"app.css",io/"web/app.css")
     app=td/"server.glon"; app.write_text(APP.read_text().replace("gw/port: 8443",f"gw/port: {PORT}"))
@@ -89,14 +89,14 @@ def main():
         for n in ("alice","bob","carol"):
             expect(f"register {n}",reg(n) in (201,409))
         srv.stop()
-        m=subprocess.run([sys.executable,str(K3/"scripts/w5.7-migrate.py"),"--io-root",str(io)],capture_output=True,text=True)
+        m=subprocess.run([sys.executable,str(K3 / "w5.7-migrate.py"),"--io-root",str(io)],capture_output=True,text=True)
         expect("Phase A migration",m.returncode==0,m.stderr[-200:])
         (io/"media").mkdir(parents=True, exist_ok=True)
         (io/"media"/IMAGE).write_bytes(b"group-image")
         (io/"media"/(IMAGE+".meta")).write_text("image/png\n1\n1\n11\n")
         lines=[compact(i,"general" if i%2 else "team") for i in range(1,31)]
         (io/"messages.ndjson").write_text("\n".join(lines)+"\n")
-        m=subprocess.run([sys.executable,str(K3/"scripts/w5.7e-messages.py"),"--io-root",str(io)],capture_output=True,text=True)
+        m=subprocess.run([sys.executable,str(K3 / "w5.7e-messages.py"),"--io-root",str(io)],capture_output=True,text=True)
         expect("Phase E migration",m.returncode==0,m.stderr[-200:])
         con=sqlite3.connect(str(io/"users.db"))
         mv=con.execute("SELECT value FROM meta WHERE key='messages_migrated'").fetchone()
@@ -160,7 +160,7 @@ def main():
         srv.stop()
         rb=pathlib.Path(tempfile.mkdtemp(prefix="w57e-rb-")); shutil.copytree(io,rb/"io")
         # rerun is safe and rebuilds from NDJSON
-        m=subprocess.run([sys.executable,str(K3/"scripts/w5.7e-messages.py"),"--io-root",str(io)],capture_output=True,text=True)
+        m=subprocess.run([sys.executable,str(K3 / "w5.7e-messages.py"),"--io-root",str(io)],capture_output=True,text=True)
         expect("migration rerun",m.returncode==0,m.stderr[-200:])
         con=sqlite3.connect(str(io/"users.db"))
         cnt=con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
@@ -186,15 +186,15 @@ def main():
         # duplicate and malformed migration must fail before touching the DB
         bad=pathlib.Path(tempfile.mkdtemp(prefix="w57e-bad-")); (bad/"web").mkdir(); shutil.copyfile(io/"users.db",bad/"users.db")
         (bad/"messages.ndjson").write_text(compact(1,"general")+"\n"+compact(1,"general")+"\n")
-        m=subprocess.run([sys.executable,str(K3/"scripts/w5.7e-messages.py"),"--io-root",str(bad)],capture_output=True,text=True)
+        m=subprocess.run([sys.executable,str(K3 / "w5.7e-messages.py"),"--io-root",str(bad)],capture_output=True,text=True)
         expect("duplicate id rejected",m.returncode!=0 and "duplicate" in (m.stdout+m.stderr).lower(),m.returncode)
         (bad/"messages.ndjson").write_text("{bad json\n")
-        m=subprocess.run([sys.executable,str(K3/"scripts/w5.7e-messages.py"),"--io-root",str(bad)],capture_output=True,text=True)
+        m=subprocess.run([sys.executable,str(K3 / "w5.7e-messages.py"),"--io-root",str(bad)],capture_output=True,text=True)
         expect("malformed rejected",m.returncode!=0 and "malformed" in (m.stdout+m.stderr).lower(),m.returncode)
         shutil.rmtree(bad,ignore_errors=True)
         # rollback removes the marker/table by restoring the pre-migration DB
         rio=rb/"io"
-        r=subprocess.run([sys.executable,str(K3/"scripts/w5.7e-messages.py"),"--io-root",str(rio),"--rollback"],capture_output=True,text=True)
+        r=subprocess.run([sys.executable,str(K3 / "w5.7e-messages.py"),"--io-root",str(rio),"--rollback"],capture_output=True,text=True)
         expect("rollback",r.returncode==0,r.stderr[-200:])
         expect("rollback removes legacy marker",not (rio/"messages.sqlite").exists())
         con=sqlite3.connect(str(rio/"users.db"))

@@ -1,0 +1,28 @@
+;; Glon Worlds: rules for a server on one's own computer
+;; Loaded last.  Before it, glon-worlds loads a file with local/port and local/hosts
+;;
+;; 1. Glon Worlds lets a program on the same computer make an account without an
+;;    invitation, because behind its proxy only the operator can be that.  Here
+;;    everybody comes from the same computer, so an invitation is always needed,
+;;    also for the first account: `glon-worlds setup` puts one into the database.
+gw/auth-local-bootstrap?: func [request] [ 0 ]
+;; 2. For the same reason nobody gets /api/users, which lists, makes and disables
+;;    accounts for programs on the same computer without asking who they are.
+;; 3. A page of another site could name this address as its own (DNS rebinding).
+;;    Only the names in local/hosts are answered.
+local/host-ok?: func [host xs] [
+    either = xs none [ 0 ] [
+        either str-eq host block-at xs 0 [ 1 ] [ local/host-ok? host block-at xs 1 ]
+    ]
+]
+local/pages: :handle
+handle: func [request] [
+    path: http/path request
+    host: http/header request "Host"
+    either either = host none [ 0 ] [ local/host-ok? host local/hosts ] [
+        either either str-eq path "/api/users" [ 1 ] [ str-eq path "/api/users/disable" ] [
+            gw/error request 404 "not found"
+        ] [ local/pages request ]
+    ] [ gw/error request 403 "this address is not one of the server's names" ]
+]
+http/listen local/port :handle

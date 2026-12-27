@@ -1,0 +1,21 @@
+;; Glon Worlds: the tables of a new database
+;; Loaded before the server.  server.glon makes the tables of accounts itself;
+;; those of groups and messages came with migrations of older stores, written in
+;; Python.  A new database needs only their result.  Everything here is "if it
+;; is not there", so it changes nothing in a database that is in use.
+;; tests/glon-worlds/schema.py compares it with what the migrations make.
+local/tables: s/+ "PRAGMA journal_mode;CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+    s/+ "CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY AUTOINCREMENT,slug TEXT NOT NULL UNIQUE COLLATE NOCASE,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,archived_at TEXT,created_by INTEGER,FOREIGN KEY(created_by) REFERENCES users(id));"
+    s/+ "CREATE TABLE IF NOT EXISTS group_members(group_id INTEGER NOT NULL,user_id INTEGER NOT NULL,role TEXT NOT NULL DEFAULT 'member',joined_at TEXT NOT NULL,added_by INTEGER,PRIMARY KEY(group_id,user_id),FOREIGN KEY(group_id) REFERENCES groups(id),FOREIGN KEY(user_id) REFERENCES users(id));"
+    s/+ "CREATE TABLE IF NOT EXISTS media_groups(media_id TEXT PRIMARY KEY,group_id INTEGER NOT NULL,created_at TEXT NOT NULL,added_by INTEGER,FOREIGN KEY(group_id) REFERENCES groups(id));"
+    s/+ "CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id);CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);CREATE INDEX IF NOT EXISTS idx_media_groups_group ON media_groups(group_id);"
+    s/+ "CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,group_slug TEXT NOT NULL,author TEXT NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL,text TEXT NOT NULL,image TEXT,reply_to INTEGER,line TEXT NOT NULL);CREATE INDEX IF NOT EXISTS messages_group_id ON messages(group_slug,id);"
+    s/+ "INSERT INTO groups(slug,name,description,created_at) SELECT 'general','General','Everybody on this server',strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE NOT EXISTS(SELECT 1 FROM groups WHERE slug='general');"
+    "INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version','w5.7a'),('invite_schema','w5.7.3'),('messages_migrated','w5.7e'),('messages_sqlite',strftime('%Y-%m-%dT%H:%M:%SZ','now')),('messages_count','0'),('messages_max_id','0'),('made_by','glon-worlds');"
+sqlite/open "users.db"
+    func [db] [
+        sqlite/exec db local/tables
+            func [x] [ sqlite/close db func [x] [ none ] func [e] [ raise e ] ]
+            func [e] [ raise e ]
+    ]
+    func [e] [ raise e ]

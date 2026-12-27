@@ -13,11 +13,11 @@ import sys
 import tempfile
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-WORLDS = ROOT / "examples/glon-worlds-g3b"
-SCRIPTS = ROOT / "tests/support/glon-worlds-w5.7.3/scripts"
-CERT = ROOT / "tests/https-g1/.cert/server.pem"
-GLON = os.environ.get("GLON_BIN", str(ROOT / "glon"))
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WORLDS, RUNTIME = ROOT / "app", ROOT / "build/runtime"
+SCRIPTS = ROOT / "tests/support"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = os.environ.get("GLON_BIN", str(ROOT / "build/bin/glon"))
 CONTEXT = ssl._create_unverified_context()   # the test's own certificate
 FAILS = []
 
@@ -37,21 +37,21 @@ class World:
         self.io = self.base / "io"
         (self.io / "web").mkdir(parents=True)
         for name in ("index.html", "app.css", "app-admin.js"):
-            shutil.copyfile(WORLDS / "web" / name, self.io / "web" / name)
+            shutil.copyfile(ROOT / "web" / name, self.io / "web" / name)
         self.app = self.base / "server.glon"
         self.app.write_text((WORLDS / "server.glon").read_text().replace("gw/port: 8443", "gw/port: %d" % port))
         self.log = self.base / "log"
         self.process, self.more = None, []           # more files, loaded between the server and the connector
-        subprocess.run([str(ROOT / "tests/https-g1/make-cert.sh")], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([str(ROOT / "tests/make-cert.sh")], check=True, stdout=subprocess.DEVNULL)
 
     def start(self):
         self.process = subprocess.Popen(
             [GLON, "--host-bridge", "native", "--http-tasks", "--http-threads", "3", "--http-bind", "127.0.0.1",
              "--http-cert", str(CERT), "--io-root", str(self.io), "--allow-file-read", "--allow-file-write",
              "--http-timeout-ms", "30000", "--http-max-body", "4096",
-             str(ROOT / "modules/file-queue.glon"),
-             str(ROOT / "modules/web.glon"), str(ROOT / "modules/json.glon"), str(self.app),
-             *self.more, str(ROOT / "examples/glon-worlds-mcp/mcp.glon")],
+             str(WORLDS / "file-queue.glon"),
+             str(RUNTIME / "modules/web.glon"), str(RUNTIME / "modules/json.glon"), str(self.app),
+             *self.more, str(WORLDS / "mcp.glon")],
             cwd=ROOT, stdout=open(self.log, "a"), stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(400):
             try:

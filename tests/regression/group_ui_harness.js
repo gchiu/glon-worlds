@@ -2,7 +2,7 @@
 /* W5.7 Phase C: exercise the group-switching state machine without a browser.
  * The harness provides only the DOM surface the application script touches and
  * a fetch stub for the group/message endpoints. Server-side enforcement is
- * tested separately by tests/glon-worlds-w5.7/ui.py. */
+ * tested separately by tests/regression/ui.py. */
 "use strict";
 
 const fs = require("fs");

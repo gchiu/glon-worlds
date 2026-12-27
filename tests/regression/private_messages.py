@@ -23,12 +23,12 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support/glon-worlds-w5.7.3")))
-APP = ROOT / "examples" / "glon-worlds-g3b" / "server.glon"
-WEB = ROOT / "examples" / "glon-worlds-g3b" / "web"
-CERT = ROOT / "tests" / "https-g1" / ".cert" / "server.pem"
-GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "glon"))
-LIBS = [str(ROOT / "modules" / "web.glon"), str(ROOT / "modules" / "json.glon")]
+K3 = pathlib.Path(os.environ.get("GLON_K3_ROOT", str(ROOT / "tests/support")))
+APP = ROOT / "app/server.glon"
+WEB = ROOT / "web"
+CERT = ROOT / "tests/.cert/server.pem"
+GLON = pathlib.Path(os.environ.get("GLON_BIN", ROOT / "build/bin/glon"))
+LIBS = [str(ROOT / "build/runtime/modules/web.glon"), str(ROOT / "build/runtime/modules/json.glon")]
 HOST = "127.0.0.1"
 PORT = 8593
 FAILS = []
@@ -165,7 +165,7 @@ def main():
         fail("missing binary, certificate, application or assets")
         return 1
     static_checks()
-    subprocess.run([str(ROOT / "tests" / "https-g1" / "make-cert.sh")],
+    subprocess.run([str(ROOT / "tests/make-cert.sh")],
                    check=True, stdout=subprocess.DEVNULL)
     td = pathlib.Path(tempfile.mkdtemp(prefix="w59pm-"))
     io = td / "io"
@@ -184,11 +184,11 @@ def main():
         srv.stop()
 
         migrate = subprocess.run(
-            [sys.executable, str(K3 / "scripts/w5.7-migrate.py"), "--io-root", str(io)],
+            [sys.executable, str(K3 / "w5.7-migrate.py"), "--io-root", str(io)],
             capture_output=True, text=True, timeout=60)
         expect("Phase A migration", migrate.returncode == 0, migrate.stderr[-300:])
         messages = subprocess.run(
-            [sys.executable, str(K3 / "scripts/w5.7e-messages.py"), "--io-root", str(io)],
+            [sys.executable, str(K3 / "w5.7e-messages.py"), "--io-root", str(io)],
             capture_output=True, text=True, timeout=60)
         expect("Phase E migration", messages.returncode == 0, messages.stderr[-300:])
 

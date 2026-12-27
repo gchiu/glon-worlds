@@ -1,6 +1,6 @@
 """Who is there: the room's agents for the page, and the note that an agent leaves.
 
-    python3 tests/glon-worlds-mcp/presence.py
+    python3 tests/presence.py
 """
 import sys
 
