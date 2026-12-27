@@ -22,12 +22,18 @@ def ok(label, value):
     good.append(bool(value)); print("%s  %s %s" % ("ok  " if value else "FAIL", engine, label), flush=True)
 
 
-def agent(text, reply):
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "send_message", "arguments": {
-        "room": "workshop", "text": text, "key": os.urandom(8).hex(), "reply_to": reply}}}
+def tool(name, **arguments):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
     request = urllib.request.Request("http://127.0.0.1:%s/mcp" % port, json.dumps(body).encode(), {
         "Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-    return json.load(urllib.request.urlopen(request, timeout=30))["result"]["structuredContent"]["id"]
+    return json.load(urllib.request.urlopen(request, timeout=30))["result"]["structuredContent"]
+
+
+def agent(text, reply):
+    return tool("send_message", room="workshop", text=text, key=os.urandom(8).hex(), reply_to=reply)["id"]
+
+
+tool("join_room", room="workshop")
 
 
 with sync_playwright() as p:

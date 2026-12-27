@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build Glon Worlds from the pinned runtime and run the tests of the source.
-# Browser tests need Python's playwright (and PLAYWRIGHT_DIR for browser.py), and
+# Browser tests need Python's playwright, and
 # official_client.py the Python package mcp; what is missing is skipped, and named.
 set -eu
 cd "$(dirname "$0")/.."
@@ -19,6 +19,10 @@ check registration python3 $R/registration_groups.py &
 check storage python3 $R/storage.py &
 check schema-older python3 $R/schema.py &
 check private-messages python3 $R/private_messages.py &
+wait
+check groups python3 $R/phase_b.py &
+check cache python3 $R/cache.py &
+check page python3 $R/ui.py &
 wait
 if have mcp; then check official-client python3 tests/official_client.py; else echo "skipped  official_client.py: no Python package mcp"; fi
 if command -v node > /dev/null; then check pagination node $R/ui_pagination.js; else echo "skipped  ui_pagination.js: no Node"; fi
