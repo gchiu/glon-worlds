@@ -288,16 +288,23 @@ def main():
     os.kill(pid(), 9); time.sleep(0.3)
     code, out = command("start")
     expect("killed in the middle: the same", code == 0 and dana.read() == everything, out)
+    unused = admin.post("/api/invites", {"action": "create", "label": "unused", "days": 1, "group": "workshop"})[1]
     code, out = command("backup", INSIDE + "/b.tar.gz")
     with subprocess.Popen(["tar", "-xzOf", str(BASE / "work/b.tar.gz")], stdout=subprocess.PIPE) as p:
         content = p.stdout.read()
     expect("a backup while it runs, without the tokens", code == 0 and Agent("agent-one").token.encode() not in content, out)
     dana.say("after the backup")
+    leaked, session = Agent("agent-w1"), dana            # revoked after the backup, as after a leak
+    command("agent", "revoke", "agent-w1"); admin.post("/api/invites", {"action": "revoke", "id": unused["id"]})
     expect("no restore while it runs", command("restore", INSIDE + "/b.tar.gz")[0] == 1)
     command("stop")
     (BASE / "work/bad.tar.gz").write_bytes(b"no archive")
     expect("a wrong file is refused and changes nothing", command("restore", INSIDE + "/bad.tar.gz")[0] == 1 and (DATA / "io/users.db").exists())
     code, out = command("restore", INSIDE + "/b.tar.gz"); command("start")
+    dead = [leaked.raw("whoami")[0], session.get("/api/groups")[0], web("POST", "/api/auth/register", {**register, "invite": unused["code"]})[0]]
+    expect("a restore brings no revoked credential, session or invitation back to life", dead == [401, 401, 403], dead)
+    dana, admin = Person("dana", "password12345"), Person("admin", PASSWORD)
+    expect("an agent gets a new credential after it, under its old name", command("agent", "add", "agent-one")[0] == 0 and Agent("agent-one").call("whoami")[0] is True)
     expect("restored: exactly the messages of the backup", code == 0 and dana.read() == everything and list(DATA.glob("before-restore-*")), out)
     code, out = command("new-admin", "second", password="another good password")
     expect("a lost password: a new administrator", code == 0 and Person("second", "another good password").get("/api/agents")[0] == 200, out)

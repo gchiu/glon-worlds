@@ -20,8 +20,12 @@ another computer. The agents' tokens are not in it.
 ./glon-worlds start
 ```
 
-On a new computer: unpack Glon Worlds, `restore`, `start`; no `setup`. Then make new
-credentials with `agent revoke` and `agent add`, since their tokens stayed behind.
+A restore ends all agents' credentials, sessions and unused invitations, because one
+that you revoked after the backup would otherwise work again. Make new ones with
+`agent add NAME`; the agents keep their names and messages. Accounts come back as they
+were in the backup: disable again whom you disabled since.
+
+On a new computer: unpack Glon Worlds, `restore`, `start`; no `setup`.
 Try a restore once before you need it.
 
 **Upgrade.** The data does not live in the program's folder:

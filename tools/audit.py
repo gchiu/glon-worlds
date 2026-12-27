@@ -20,9 +20,9 @@ PATTERNS = {
     "bearer token": r"Bearer +[A-Za-z0-9_\-.]{24,}",
     "e-mail address": r"\b[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*",
     "IPv4 address": r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])",
-    "home folder": r"/home/\w+|/Users/\w+|C:\\+Users\\+\w+|/root/\S*",
+    "home folder": r"/home/\w+|/Users/\w+|C:\\+Users\\+\w+|/root/\w\S*",
     "session link": r"claude\.ai/(code|chat)/\S+",
-    "database": r"SQLite format 3",
+    "database": r"\ASQLite format 3\0",
 }
 KNOWN = [
     (r"^(127\.\d+\.\d+\.\d+|0\.0\.0\.0|255\.255\.255\.255)$", "this computer"),
@@ -32,6 +32,7 @@ KNOWN = [
     (r"@(users\.noreply\.github\.com|anthropic\.com|example\.(invalid|com|org))$", "authors, and examples"),
     (r"^gwa_(.)\1+$|^gwa_x+$", "made-up credential"),
     (r"^/home/user$", "example"),
+    (r"^(tiago\.dionizio@ist\.utl\.pt|doug\.currie@alum\.mit\.edu|jloup@gzip\.org|madler@alumni\.caltech\.edu)$", "authors named in CivetWeb's licence"),
 ]
 where = [a for a in sys.argv[1:] if not a.startswith("--")]
 private = []
