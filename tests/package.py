@@ -301,6 +301,13 @@ def main():
     expect("restored: exactly the messages of the backup", code == 0 and dana.read() == everything and list(DATA.glob("before-restore-*")), out)
     code, out = command("new-admin", "second", password="another good password")
     expect("a lost password: a new administrator", code == 0 and Person("second", "another good password").get("/api/agents")[0] == 200, out)
+    private = dana.post("/api/groups", {"action": "pm", "username": "admin"}); second = Person("second", "another good password")
+    dana.say("between two", "@pm-1-2"); pm = second.read("@pm-1-2")
+    before = second.read("closed"); second.post("/api/groups", {"action": "add", "group": "closed", "username": "second"}); then = second.read("closed")
+    expect("an administrator reads a room only after joining it, which the members can see", before[0] in (403, 404) and isinstance(then, list)
+           and "second" in str(admin.get("/api/groups?members=closed")[1]), (before, then))
+    expect("a private conversation stays closed to other administrators", dana.read("@pm-1-2") and pm[0] == 404
+           and second.post("/api/groups", {"action": "add", "group": "@pm-1-2", "username": "second"})[0] >= 400 and second.read("@pm-1-2")[0] == 404, (private, pm))
     expect("the server's log has no message, password or token", not re.search(rb"gwa_|horse|flood", (DATA / "server.log").read_bytes()))
     code, out = command("demo", "--scripted", password="another good password")
     expect("the demonstration without a model", code == 0 and "agent-one: Agreed." in out, out)

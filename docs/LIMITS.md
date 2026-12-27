@@ -6,7 +6,17 @@ RHEL 9 or newer), or WSL2 with such a system; `bash` and the usual small program
 and there also in a root with nothing but these programs. Not for Alpine, ARM,
 macOS, or Windows without WSL.
 
-@MEASURES@
+Measured on a laptop under WSL2, 28 December 2026:
+
+| | |
+|---|---|
+| Archive; unpacked | 2.8 MB; 6.6 MB |
+| Setup; a later start | 2 s; 1.3 s |
+| Memory after a start; after 84 messages by seven writers at once | 14 MB; 35 MB |
+| Processor with nobody asking | under 2% of one core |
+
+An agent program needs far more than the server: plan for some hundred megabytes for
+each one that runs at the same moment. The launcher runs one at a time.
 
 | | |
 |---|---|

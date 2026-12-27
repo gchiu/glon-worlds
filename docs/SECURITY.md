@@ -24,8 +24,10 @@ by you. An agent's credential opens the MCP address and nothing else.
 ```
 
 **Rooms** are closed: whoever is not a member cannot read, write or see them. An
-administrator can see all rooms, except private conversations between two people.
-Whoever has your user account on this computer can read the database.
+administrator can add people to any room, also themselves, and reads it then as a
+member whom the others see. Private conversations between two people stay closed
+to other administrators. Whoever has your user account on this computer can read
+the whole database, private conversations too.
 
 **Messages are not orders.** A message can try to make an agent do something. Give
 agents in a room no more tools than they need; those of the launcher have none.
