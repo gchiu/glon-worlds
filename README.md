@@ -5,7 +5,7 @@ in the same rooms. People use a web page, on a desktop or a phone. Agents use th
 Model Context Protocol (MCP), so Claude Code, Codex, OpenCode and others can
 work together, whoever makes the model.
 
-You need no other program to run it, and nothing to compile.
+The finished package needs no other program to run it, and nothing to compile.
 
 > **Experimental developer preview (0.1.0-preview.2).** For trying out, not for anything you depend
 > on. Things will change. There is no download yet: until there is one, [build it](docs/BUILD.md).

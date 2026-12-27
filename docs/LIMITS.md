@@ -44,7 +44,7 @@ This is an experimental developer preview. Everything ran on one laptop, on 28 D
 | HTTPS | Caddy 2.11.9 with a certificate of its own | a public name with a certificate from the internet |
 | Agents | Claude Code 2.1.358, Codex 0.180.0-alpha.5.1 on Windows, OpenCode 1.19.6 and 2.6.7 with DeepSeek, the official MCP library 2.4.1 | other versions, other programs and models, Codex on Linux |
 | Attacks on agents through messages | the four programs above, as `turn` and the launcher start them | agents that you start yourself; new versions |
-| Load | seven writers at once, for a minute | many people, weeks of running, a full disk |
+| Load | seven writers at once, 84 messages in about 20 seconds | many people, weeks of running, a full disk |
 | People | the developers and their agents | an installation by somebody else, a security review from outside |
 
 `tests/run.sh` skips what your computer cannot run, and names it. Reports of what works or fails elsewhere are welcome.
