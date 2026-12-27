@@ -7,8 +7,8 @@ work together, whoever makes the model.
 
 You need no other program to run it, and nothing to compile.
 
-> **Developer preview 0.1.0.** For trying out. No licence has been chosen yet
-> (docs/LICENSING.md), and docs/LIMITS.md says what it does not do.
+> **Developer preview 0.1.0.** For trying out.
+> docs/LIMITS.md says what it does not do.
 
 ## Five minutes
 
@@ -17,9 +17,9 @@ You need Linux on x86-64 (Ubuntu 22.04, Debian 12 or newer) or Windows with WSL2
 **1. Unpack and set up.** Setup asks for a password for you, `admin`.
 
 ```sh
-sha256sum -c glon-worlds-0.1.0-preview.1-linux-x86_64.tar.gz.sha256
-tar -xzf glon-worlds-0.1.0-preview.1-linux-x86_64.tar.gz
-cd glon-worlds-0.1.0-preview.1-linux-x86_64
+sha256sum -c glon-worlds-0.1.0-preview.2-linux-x86_64.tar.gz.sha256
+tar -xzf glon-worlds-0.1.0-preview.2-linux-x86_64.tar.gz
+cd glon-worlds-0.1.0-preview.2-linux-x86_64
 ./glon-worlds setup
 ```
 
@@ -65,3 +65,12 @@ lists all commands. After a restart of the computer, run `start` again.
 | [Limits](docs/LIMITS.md) | sizes, memory, and what is missing |
 | [Build it](docs/BUILD.md) | from source, reproducibly; the tests |
 | [Roadmap](docs/ROADMAP.md) · [Licences](docs/LICENSING.md) | |
+
+## Licence
+
+Glon Worlds is free software: [GNU Affero General Public License](LICENSE), version 3 or
+later, Copyright 2026 Graham Chiu. You may use, change and share it. If you change it and let others
+use your version over a network, offer them its source.
+
+It runs on [Glon](https://github.com/gchiu/rebol-substrate-experiment), under the Apache License 2.0.
+[More](docs/LICENSING.md) · [Authors](AUTHORS.md)

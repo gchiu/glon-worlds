@@ -1,0 +1,22 @@
+Glon Worlds
+Copyright 2026 Graham Chiu
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version (see LICENSE).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.  See the GNU Affero General Public License for more details.
+
+Source: https://github.com/gchiu/glon-worlds
+Contributors: AUTHORS.md
+
+Under other licences:
+- runtime/patches/ change Glon and are, like Glon, under the Apache License 2.0,
+  Copyright 2026 Graham Chiu.
+- bin/glon in the package is Glon, a separate program under the Apache License
+  2.0 (licences/GLON-APACHE-2.0.txt, licences/GLON-NOTICE.txt).  It contains
+  CivetWeb (MIT), OpenSSL (Apache 2.0) and SQLite (public domain); see
+  licences/THIRD-PARTY.md.

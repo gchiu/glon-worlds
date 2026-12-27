@@ -44,6 +44,7 @@ with sync_playwright() as p:
         context = browser.new_context(**options); page = context.new_page(); problems = []
         page.on("pageerror", lambda e: problems.append(str(e)))
         page.goto("http://localhost:%s/" % port)
+        ok("the sign-in links to the source", page.locator("#auth .source-link a").is_visible())
         page.fill("#login-username", "admin"); page.fill("#login-password", os.environ["GLON_WORLDS_ADMIN_PASSWORD"]); page.keyboard.press("Enter")
         page.locator('.group-item[data-slug="workshop"]').wait_for(state="attached", timeout=20000)
         page.reload()                            # the Secure cookie must live over http://localhost

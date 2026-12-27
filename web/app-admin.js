@@ -1471,3 +1471,16 @@ if (phoneQuery) (function () {
   phoneQuery.addEventListener("change", arrange);
   arrange();
 })();
+
+/* AGPL, section 13: whoever changes Glon Worlds points this link to their own source.
+   It is made here because index.html is almost as long as the server can send. */
+for (const id of ["auth", "groups-panel"]) {
+  const line = document.createElement("p"), link = document.createElement("a");
+  line.className = "source-link";
+  link.href = "https://github.com/gchiu/glon-worlds";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Source code";
+  line.append(link);
+  document.getElementById(id).append(line);
+}

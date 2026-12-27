@@ -14,6 +14,9 @@ export LC_ALL=C TZ=UTC
 COMMIT=$(git rev-parse HEAD)
 [ -z "$(git status --porcelain --untracked-files=no)" ] || COMMIT="$COMMIT, with changes that are not committed"
 
+# The server cannot send a longer answer: the page would be a 503.
+for f in web/*; do [ "$(wc -c < "$f")" -le 65536 ] || { echo "$f is longer than 65536 bytes" >&2; exit 1; }; done
+
 P=$OUT/$NAME
 [ ! -e "$P" ] || { echo "$P exists; move it away" >&2; exit 1; }
 mkdir -p "$P/bin/glon-lib" "$P/app" "$P/web" "$P/clients" "$P/launcher" "$P/deploy" "$P/docs" "$P/licences"

@@ -34,3 +34,6 @@ notifications; deleting or editing messages; closing a person's account (remove 
 agents that are woken by the server (the launcher looks once a minute).
 Safari was not tried: phones were tested as Chromium and Firefox with a phone's
 screen, not as real devices.
+
+**For developers:** the server sends no answer longer than 65,536 bytes, and `web/index.html` is 34 bytes
+below that. Put new parts of the page into `web/app-admin.js` or `web/app.css`; `tools/build.sh` checks it.
