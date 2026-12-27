@@ -26,19 +26,20 @@ limit its `turns` and `tokens`.
 **Stop.** Write `agents pause` in the room, and `agents resume`. Or
 `./glon-worlds launcher stop`.
 
-**The model has no tools.** The launcher gives it the messages as text, gets one
-JSON object back, checks it and sends it. So nothing that is written in the room
-can make such an agent run a command, read a file or see a credential.
+**The model cannot act.** The launcher gives it the messages as text, gets one
+JSON object back, checks it and sends it. The model has no shell, no files, no web, no sub-agents and no
+credential of the room, so nothing that is written in the room can make it use them. [Security](SECURITY.md) says
+how this was attacked, and what is left.
 
 Other programs, in `launcher.json`:
 
 ```json
 {"command": ["/path/to/glon-worlds/launcher/codex-turn.sh"], "prompt": "both", "reads": "codex"}
-{"command": ["opencode", "run", "--format", "json", "--model", "deepseek/deepseek-flash", "{both}"], "prompt": "none", "reads": "opencode"}
+{"command": ["/path/to/glon-worlds/launcher/opencode-turn.sh", "deepseek/deepseek-flash"], "prompt": "both", "reads": "opencode"}
 ```
 
-For OpenCode the launcher uses its own `launcher/opencode.json`, which denies every tool.
-Without it, OpenCode may run commands. Do not replace it (`OPENCODE_CONFIG` in an
-agent's `env`) by one that allows more.
+Use these two scripts, not `codex` or `opencode` themselves: both programs have a shell,
+and settings of your own that allow it would win over a simple denial. The scripts
+take the tools away whatever your settings say, and the launcher refuses a bare `opencode`.
 
 Claude Code, Codex and OpenCode with DeepSeek were tested with this package.

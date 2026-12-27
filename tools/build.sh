@@ -22,8 +22,9 @@ cp build/bin/glon-lib/*.glon "$P/bin/glon-lib/"
 # Only files that Git knows: nothing that lies about by chance gets into a package.
 for folder in app web clients launcher deploy docs licences; do git ls-files "$folder" | while read -r f; do cp "$f" "$P/$folder/"; done; done
 cp build/runtime/modules/web.glon build/runtime/modules/json.glon "$P/app/"
-cp glon-worlds README.md VERSION "$P/"
+cp glon-worlds README.md VERSION LICENSE NOTICE AUTHORS.md "$P/"
 cp build/runtime/third_party/civetweb/LICENSE.md "$P/licences/CIVETWEB.md"
+cp build/runtime/LICENSE "$P/licences/GLON-APACHE-2.0.txt"; cp build/runtime/NOTICE "$P/licences/GLON-NOTICE.txt"
 cp build/runtime/release/OPENSSL-APACHE-2.0.txt "$P/licences/"
 { echo "version    $VERSION"; echo "source     $COMMIT"; echo "runtime    $(sed -n 's/^commit //p' runtime/PIN), with runtime/patches"
   echo "compiler   $(cc --version | head -1)"
@@ -31,7 +32,7 @@ cp build/runtime/release/OPENSSL-APACHE-2.0.txt "$P/licences/"
   echo "libsqlite3 $(dpkg-query -W -f '${Version}' libsqlite3-dev 2>/dev/null || echo unknown)"
   echo "needs      $(objdump -T build/bin/glon | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1) or newer"; } > "$P/BUILD-INFO"
 find "$P" -type d -exec chmod 755 {} +; find "$P" -type f -exec chmod 644 {} +
-chmod 755 "$P/glon-worlds" "$P/bin/glon" "$P/launcher/codex-turn.sh"
+chmod 755 "$P/glon-worlds" "$P/bin/glon" "$P/launcher/codex-turn.sh" "$P/launcher/opencode-turn.sh"
 ( cd "$P" && find . -type f ! -name MANIFEST | sed 's#^\./##' | sort | xargs sha256sum > MANIFEST && chmod 644 MANIFEST )
 tar -C "$OUT" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" -cf - "$NAME" | gzip -9n > "$OUT/$NAME.tar.gz"
 ( cd "$OUT" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256" && cat "$NAME.tar.gz.sha256" )

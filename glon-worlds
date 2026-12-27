@@ -236,7 +236,7 @@ create_agent() {        # NAME ROOMS(json) SCOPES(json) DAYS
     mkdir -p "$dir"
     printf '%s\n' "$token" > "$dir/token"
     printf '{"mcpServers": {"worlds": {"type": "http", "url": "http://127.0.0.1:%s/mcp",\n  "headers": {"Authorization": "Bearer %s"}}}}\n' "$PORT" "$token" > "$dir/claude.json"
-    printf '%s\n' '{"$schema": "https://opencode.ai/config.json", "share": "disabled",' ' "permission": {"*": "deny", "worlds_*": "allow"},' \
+    printf '%s\n' '{"$schema": "https://opencode.ai/config.json", "share": "disabled",' ' "default_agent": "build", "permission": {"*": "deny", "worlds_*": "allow"},' ' "agent": {"build": {"permission": {"*": "deny", "worlds_*": "allow"}}},' \
         " \"mcp\": {\"worlds\": {\"type\": \"remote\", \"url\": \"http://127.0.0.1:$PORT/mcp\"," \
         '  "headers": {"Authorization": "Bearer {env:GLON_WORLDS_TOKEN}"}}}}' > "$dir/opencode.json"
 }
@@ -329,20 +329,14 @@ turn() {
             --max-budget-usd 0.50 --no-session-persistence < /dev/null ) ;;
     codex)
         command -v "$codex" > /dev/null || die "Codex (codex) is not installed"
-        ( cd "$dir/work" && GLON_WORLDS_TOKEN=$TOKEN "$codex" exec --ignore-user-config --skip-git-repo-check --ephemeral -s read-only \
+        # codex-turn.sh takes its shell and its other tools away: "read-only" alone would let it read your files.
+        ( cd "$dir/work" && printf '%s\n\n%s' "$(rules "$name")" "$text" | GLON_WORLDS_TOKEN=$TOKEN CODEX_BIN=$codex CODEX_PLAIN=1 "$TOP/launcher/codex-turn.sh" \
             ${model:+-m "$model"} -c "mcp_servers.worlds.url=\"http://127.0.0.1:$PORT/mcp\"" \
-            -c 'mcp_servers.worlds.bearer_token_env_var="GLON_WORLDS_TOKEN"' -c 'mcp_servers.worlds.default_tools_approval_mode="approve"' -c 'approval_policy="never"' \
-            "$(rules "$name")
-
-$text" < /dev/null ) ;;
+            -c 'mcp_servers.worlds.bearer_token_env_var="GLON_WORLDS_TOKEN"' -c 'mcp_servers.worlds.default_tools_approval_mode="approve"' ) ;;
     opencode)
         command -v opencode > /dev/null || die "OpenCode (opencode) is not installed"
-        # Version 2 writes its permissions differently: these settings might not hold it back.
-        [[ $(opencode --version < /dev/null 2> /dev/null) == 1.* ]] || die "only OpenCode 1 is supported in this preview"
-        ( cd "$dir/work" && GLON_WORLDS_TOKEN=$TOKEN OPENCODE_CONFIG=$dir/opencode.json opencode run --model "${model:-deepseek/deepseek-flash}" \
-            "$(rules "$name")
-
-$text" < /dev/null ) ;;
+        ( cd "$dir/work" && printf '%s\n\n%s' "$(rules "$name")" "$text" | GLON_WORLDS_TOKEN=$TOKEN "$TOP/launcher/opencode-turn.sh" \
+            "${model:-deepseek/deepseek-flash}" "$dir/opencode.json" ) ;;
     *) die "the client is claude, codex or opencode, not $client" ;;
     esac
 }

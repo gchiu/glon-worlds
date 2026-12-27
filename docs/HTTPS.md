@@ -5,9 +5,8 @@ HTTP. That is on purpose: nobody else can reach it, and no certificate is needed
 Do not change the address it listens on; put [Caddy](https://caddyserver.com) in
 front, which gets a public certificate and speaks HTTPS to the world.
 
-> The settings below were not run with this package: no Caddy was at hand for the
-> tests. The same arrangement serves another Glon Worlds. What the server itself
-> must do behind a proxy (names, addresses of clients) was tested.
+> `deploy/Caddyfile` was tested with Caddy 2.11.9 and this package on one computer, with a certificate of Caddy's own.
+> Not tested: a public name, and a certificate from the internet.
 
 1. You need a server with a public address, a name that points to it, such as
    `worlds.example.com`, and open ports 80 and 443. Keep port 8765 closed.

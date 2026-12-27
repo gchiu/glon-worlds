@@ -285,6 +285,7 @@ def desktop(world, browser):
                 page.route("**/app.css", lambda r: r.fulfill(body=old["app.css"], content_type="text/css"))
                 page.route("**/app-admin.js", lambda r: r.fulfill(body=old["app-admin.js"], content_type="text/javascript"))
             login(page, world, "carol")
+            page.add_style_tag(content=".source-link { display: none !important }")     # newer than the version before
             page.wait_for_function("groups.length > 1 && pmLoaded")
             page.wait_for_timeout(400)
             page.click('.group-item[data-slug="lab"]')

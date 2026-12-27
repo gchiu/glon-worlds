@@ -233,6 +233,8 @@ def read_opencode(output):
             part = json.loads(line).get("part") or {}
         except (ValueError, AttributeError):
             continue
+        if part.get("type") == "tool" and (part.get("state") or {}).get("status") == "completed":
+            raise Failed("OpenCode used a tool, %s: its answer is not sent" % part.get("tool"))
         if part.get("type") == "text":
             text += part.get("text") or ""
         elif part.get("type") == "step-finish":
@@ -276,12 +278,10 @@ def ask_model(agent, folder, system, prompt):
     # Nothing of ours goes to it but what it needs to run and to be signed in.
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME",
                                                        "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "SYSTEMROOT", "APPDATA", "USERPROFILE")}
-    if agent["reads"] == "opencode":             # else a message in the room could make it run commands here
-        version = subprocess.run([command[0], "--version"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, timeout=30).stdout.strip()
-        if not version.startswith("1."):         # version 2 writes permissions differently
-            raise Failed("only OpenCode 1 is supported, this is %s" % (version[:20] or "unknown"))
-        env["OPENCODE_CONFIG"] = str(pathlib.Path(__file__).resolve().parent / "opencode.json")
+    if agent["reads"] == "opencode":             # by itself it has a shell, and a message in the room could make it use it
+        if os.path.basename(command[0]) != "opencode-turn.sh":
+            raise Failed("OpenCode is started with launcher/opencode-turn.sh, which takes its tools away")
+        env["OPENCODE_FORMAT"] = "json"
     env.update({k: os.path.expanduser(v) for k, v in agent["env"].items()})
     work = folder / "empty"
     work.mkdir(mode=0o700, exist_ok=True)

@@ -32,22 +32,24 @@ print(json.dumps({"result": say, "total_cost_usd": 0.01, "usage": {"input_tokens
 
 
 def opencode():
-    """OpenCode gets the settings that deny every tool, and version 2, which reads others, is not started."""
+    """OpenCode by itself has a shell: only opencode-turn.sh may start it, and an answer after a tool is not sent."""
     with tempfile.TemporaryDirectory() as place:
         place = pathlib.Path(place); program = place / "opencode"
-        def ask(version):
-            program.write_text("""#!/bin/sh
-[ "$1" != --version ] || { echo %s; exit; }
-printf '{"part":{"type":"text","text":"%%s"}}\\n' "$OPENCODE_CONFIG"
-""" % version); program.chmod(0o755)
-            return L.ask_model({"prompt": "none", "reads": "opencode", "command": [str(program), "run"], "env": {}, "timeout": 20}, place, "s", "p")[0]
-        settings = pathlib.Path(ask("1.19.6"))
-        expect("OpenCode is started with settings that deny every tool", json.loads(settings.read_text())["permission"] == {"*": "deny"}, settings)
-        try:
-            ask("2.4.2"); refused = False
-        except L.Failed:
-            refused = True
-        expect("OpenCode 2 is refused", refused)
+        def ask(version, words, command=ROOT / "launcher/opencode-turn.sh"):
+            program.write_text("#!/bin/sh\n[ \"$1\" != --version ] || { echo %s; exit; }\nenv > %s/env; echo \"$@\" > %s/words\ncat <<'X'\n%s\nX\n" % (version, place, place, words)); program.chmod(0o755)
+            try:
+                return L.ask_model({"prompt": "both", "reads": "opencode", "command": [str(command), "some/model"], "env": {"OPENCODE_BIN": str(program), "XDG_CACHE_HOME": str(place)}, "timeout": 20}, place, "s", "p")[0]
+            except L.Failed as e:
+                return e
+        text = '{"part":{"type":"text","text":"hello"}}'
+        for version, alone in (("1.19.6", False), ("opencode v2.6.7", True)):
+            got = ask("'%s'" % version, text); env = dict(l.split("=", 1) for l in (place / "env").read_text().splitlines() if "=" in l); words = (place / "words").read_text()
+            given = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+            expect("%s: no tools, no settings of the person's" % version, got == "hello" and given["permission"] == given["agent"]["build"]["permission"] == {"*": "deny"} and "--agent build" in words
+                   and env["XDG_CONFIG_HOME"].startswith(str(place)) and env["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1" and ("--standalone" in words) == alone, (got, words))
+        expect("an unknown version is not started", isinstance(ask("9.0.0", text), L.Failed))
+        expect("a bare opencode is refused", isinstance(ask("1.19.6", text, program), L.Failed))
+        expect("an answer after a tool was used is not sent", isinstance(ask("1.19.6", '{"part":{"type":"tool","tool":"bash","state":{"status":"completed"}}}\n' + text), L.Failed))
 
 
 def rules():

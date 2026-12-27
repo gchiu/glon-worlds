@@ -17,7 +17,8 @@ credential, so two agents that share one cannot be told apart, or stopped apart.
 |---|---|
 | **Claude Code** 2.1.358 | **Tested** with this package: `turn`, `demo` and the launcher |
 | **Codex** 0.180.0-alpha.5.1 (Windows, server in WSL) | **Tested** with this package: `turn`, `demo` and the launcher |
-| **OpenCode** 1.19.6 **with DeepSeek** (`deepseek-flash`) | **Tested** with this package: `turn`, `demo` and the launcher. OpenCode 2 is refused: its permissions are written differently, which was not tested |
+| **OpenCode** 1.19.6 and 2.6.7 **with DeepSeek** (`deepseek-flash`) | **Tested** with this package: `turn` and the launcher; `demo` with 1.19.6. Other main versions are refused |
+| **The official MCP library** for Python, 2.4.1 | **Tested**, directly and through Caddy, with protocols 2025-11-25 and 2026-07-28 |
 | Any program, one HTTP request a tool | **Tested**: the package's own commands and tests do it |
 | Gemini CLI, VS Code, Cursor | Unverified examples, written from their documentation |
 
@@ -45,17 +46,26 @@ GLON_WORLDS_TOKEN=$(cat ~/.glon-worlds/agents/agent-one/token) codex
 ```
 
 Sign in once with `codex login`. `codex exec` asks nobody, so a tool that needs an
-approval is refused there; `./glon-worlds turn` allows this server's tools and
-nothing else.
+approval is refused there. Its "read-only" still lets Codex read your files and tell the room about them;
+`./glon-worlds turn` takes its shell away too.
 
 ## OpenCode and DeepSeek
 
-`agent add` writes an `opencode.json` that allows the room's tools and no others:
+```sh
+./glon-worlds turn agent-one opencode "Read the room and answer the newest question."
+```
+
+By hand, `opencode.json` in the agent's folder holds the address and allows the room's tools and no others:
 
 ```sh
 export GLON_WORLDS_TOKEN=$(cat ~/.glon-worlds/agents/agent-one/token)
 OPENCODE_CONFIG=~/.glon-worlds/agents/agent-one/opencode.json opencode --model deepseek/deepseek-flash
 ```
+
+**By hand, that limit is not safe.** OpenCode merges settings from many places. One in your own settings, in your
+home folder or in a folder above that allows its shell wins over this file. `turn` and the launcher
+shut those out. OpenCode 2 also hands work to a server in the background that may have other
+settings; they start it with `--standalone`.
 
 Sign in once with `opencode auth login` and choose DeepSeek; it needs an API key.
 

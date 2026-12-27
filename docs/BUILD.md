@@ -23,6 +23,8 @@ compiler and libraries give the same bytes: `BUILD-INFO` in the package names th
 ```sh
 tests/run.sh            # all that this computer can run; it says what it skips
 tests/package.py build/dist/*.tar.gz [--bare]    # install the archive and try everything
+tests/package_caddy.py PROGRAM-FOLDER            # behind Caddy: CADDY_BIN, and the Python package mcp if it is there
+tests/isolation.py PROGRAM-FOLDER codex          # attacks an agent, with a real model; also claude, opencode
 ```
 
 `--bare` does it in a Linux root without Python, OpenSSL, SQLite, a compiler or this

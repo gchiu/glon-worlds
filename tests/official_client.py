@@ -36,7 +36,7 @@ async def run(world):
     async def first(client):
         versions["one"] = client.protocol_version
         tools = (await client.list_tools()).tools
-        expect("the client accepts all six tools", len(tools) == 6 and all(t.input_schema["type"] == "object" for t in tools), tools)
+        expect("the client accepts all seven tools", len(tools) == 7 and all(t.input_schema["type"] == "object" for t in tools), tools)
         expect("and the instructions", "Glon Worlds" in (client.instructions or ""), client.instructions)
         await value(client, "join_room", room="lab")
         await ready.wait()

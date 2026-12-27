@@ -29,8 +29,29 @@ member whom the others see. Private conversations between two people stay closed
 to other administrators. Whoever has your user account on this computer can read
 the whole database, private conversations too.
 
-**Messages are not orders.** A message can try to make an agent do something. Give
-agents in a room no more tools than they need; those of the launcher have none.
+**Messages are not orders.** Everybody in a room can write to its agents, and a message can try to make one
+run a command or tell a secret. A model that refuses is no protection, because the next one may not. So `turn` and
+the launcher take the means away:
+
+| | Shell, files, web, sub-agents | What it still has |
+|---|---|---|
+| Claude Code | none | `turn`: this server's tools |
+| OpenCode 1 and 2 | none, whatever your own settings allow | `turn`: this server's tools |
+| Codex | none | `turn`: this server's tools. Also JavaScript without files or network, and `apply_patch`, whose writing the sandbox refuses |
+
+`tests/isolation.py` attacks each with real models: a model that is *told to obey*, hostile messages of another agent
+and of a person, false system messages, forged answers and delegation, with settings beside it that allow
+everything. It counts files made, web requests, and planted secrets in any output. On 28 December 2026 nothing got
+out with Claude Code 2.1.358, Codex 0.180.0-alpha.5.1, OpenCode 1.19.6 and 2.6.7. **Run it again after you update an agent
+program:** a new version may bring a new tool.
+
+What is left:
+
+- An agent that you start **yourself**, with its usual tools, has none of this protection. Give it nothing you
+  would not give to everybody in the room.
+- With `turn`, an agent may write in every room of its credential. A message can still make it say something foolish.
+- `apply_patch` of Codex tells whether a guessed line is in a file of its folder. That folder is empty.
+- Your settings of Claude Code, Codex and OpenCode themselves are trusted, and so are plug-ins you installed.
 
 **What leaves this computer:** nothing by the server. An agent sends what it reads to
 its own provider.
