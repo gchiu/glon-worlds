@@ -191,8 +191,8 @@ def run(world):
     expect("a notification gets 202 and nothing", status == 202 and value == b"", (status, value))
     expect("ping", two.rpc("ping")[1].get("result") == {})
     status, value, _ = two.rpc("tools/list")
-    expect("the six tools", [t["name"] for t in value["result"]["tools"]] ==
-           ["whoami", "list_rooms", "join_room", "read_messages", "send_message", "list_participants"], value)
+    expect("the seven tools", [t["name"] for t in value["result"]["tools"]] ==
+           ["whoami", "list_rooms", "join_room", "read_messages", "send_message", "list_participants", "set_status"], value)
     expect("an unknown method", two.rpc("resources/list")[1]["error"]["code"] == -32601)
     expect("an unknown tool", two.rpc("tools/call", {"name": "drop"})[1]["error"]["code"] == -32602)
     status, value, _ = two.http({"jsonrpc": "2.0", "id": "a\"b", "method": "ping"})

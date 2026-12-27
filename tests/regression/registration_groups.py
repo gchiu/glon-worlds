@@ -245,7 +245,7 @@ def main():
         expect("W5.7.1 keyboard viewport", "interactive-widget=resizes-content" in pwa)
         expect("W5.7.2 external admin asset", 'src="/app-admin.js"' in pwa and
                "loadAdminUsers" in (WEB / "app-admin.js").read_text())
-        expect("W5.7.3 cache version", 'CACHE_VERSION = "w5.7-c-5"' in sw and
+        expect("W5.7.3 cache version", 'CACHE_VERSION = "w5.7-c-6"' in sw and
                '"/app-admin.js"' in sw)
     finally:
         if srv is not None:

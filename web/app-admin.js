@@ -1168,3 +1168,79 @@ window.activeMark = function () {
   activeToldAt = Date.now();
   return "&active=1";
 };
+
+/* ==== AGENTS: AVAILABLE, OR WHEN LAST SEEN ================================
+ * A line above the room says which agents belong to it.  An agent's launcher
+ * looks for new messages about once a minute; so one seen in the last three
+ * minutes is available, unless it left a note why not (its daily limit).
+ * The page asks twice a minute, which does not keep a session open.  A server
+ * without the agents' connector sends no list, and then there is no line. */
+const AGENT_SECONDS = 180;
+let agentsGroup = null, agentsAt = 0, agentsAsking = false;
+const agentsLineEl = document.createElement("div");
+agentsLineEl.id = "agents-line";
+agentsLineEl.hidden = true;
+agentsLineEl.setAttribute("role", "list");
+agentsLineEl.setAttribute("aria-label", "Agents in this room");
+document.querySelector(".chat-main .toolbar").after(agentsLineEl);
+
+function agoText(seconds) {
+  if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + " min ago";
+  if (seconds < 172800) return Math.round(seconds / 3600) + " h ago";
+  return Math.round(seconds / 86400) + " days ago";
+}
+
+function agentState(a) {
+  if (!a.credential) return ["none", "no valid credential"];
+  if (a.seen === null) return ["away", "never seen"];
+  if (a.seen <= AGENT_SECONDS) return a.note ? ["away", String(a.note)] : ["here", "available"];
+  return ["away", "last seen " + agoText(a.seen)];
+}
+
+function renderAgents(agents) {
+  agentsLineEl.replaceChildren();
+  agentsLineEl.hidden = !agents.length;
+  for (const a of agents) {
+    const state = agentState(a);
+    const item = document.createElement("span");
+    item.className = "agent-item";
+    item.dataset.state = state[0];
+    item.setAttribute("role", "listitem");
+    const name = document.createElement("strong");
+    name.textContent = String(a.display_name || a.username);
+    const text = document.createElement("span");
+    text.textContent = state[1];
+    item.append(name, text);
+    if (typeof a.ends_in_days === "number" && a.ends_in_days < 14) {
+      const ends = document.createElement("span");
+      ends.className = "agent-ends";
+      ends.textContent = "credential ends in " + a.ends_in_days + (a.ends_in_days === 1 ? " day" : " days");
+      item.append(ends);
+    }
+    agentsLineEl.append(item);
+  }
+}
+
+async function loadAgents() {
+  const slug = currentUser && currentGroupInfo && currentGroupInfo.role !== "none" && !isPMView() ? String(currentGroup) : null;
+  if (slug !== agentsGroup) {
+    agentsGroup = slug;
+    agentsAt = 0;
+    renderAgents([]);
+  }
+  if (!slug || agentsAsking || document.visibilityState === "hidden" || Date.now() - agentsAt < 30000) return;
+  agentsAt = Date.now();
+  agentsAsking = true;
+  try {
+    const res = await fetch("/api/messages?group=" + encodeURIComponent(slug) + "&after=0&agents=1", {
+      cache: "no-store", headers: { Accept: "application/json" }
+    });
+    const data = res.ok ? await res.json() : null;
+    if (slug === agentsGroup) renderAgents(data && Array.isArray(data.agents) ? data.agents : []);
+  } catch (_) {
+    /* The messages' own polling says when the server is away. */
+  } finally {
+    agentsAsking = false;
+  }
+}
+setInterval(loadAgents, 1000);

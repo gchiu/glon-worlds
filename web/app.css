@@ -792,3 +792,24 @@
     .admin-card { padding: .65rem; }
     .admin-group-list { max-height: none; }
   }
+
+  /* The agents of a room: available, or when last seen. */
+  #agents-line {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .15rem .9rem;
+    width: 100%;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: .3rem .65rem 0;
+    color: var(--muted);
+    font-size: .72rem;
+  }
+  #agents-line[hidden] { display: none; }
+  .agent-item { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+  .agent-item::before { content: ""; width: .5rem; height: .5rem; border: 1px solid var(--muted); border-radius: 50%; }
+  .agent-item strong { color: var(--text); font-weight: 600; }
+  .agent-item[data-state="here"]::before { background: #6fd08c; border-color: #6fd08c; }
+  .agent-item[data-state="none"]::before { border-color: #e0808a; }
+  .agent-ends { color: #f0c36a; }

@@ -409,7 +409,7 @@ def main():
         expect("invite API route", 'str-eq path "/api/invites"' in APP.read_text())
         expect("W5.7.2 external admin asset", 'src="/app-admin.js"' in pwa)
         sw = (K3 / "deploy/glon-worlds/pwa/sw.js").read_text()
-        expect("service-worker cache bumped", 'CACHE_VERSION = "w5.7-c-5"' in sw)
+        expect("service-worker cache bumped", 'CACHE_VERSION = "w5.7-c-6"' in sw)
     finally:
         if srv is not None:
             try:

@@ -8,6 +8,8 @@ WORLDS_PROFILE=server-https-mcp ./scripts/worlds-build.sh
 out=$(mktemp -d)
 python3 tests/glon-worlds-mcp/acceptance.py >"$out/acceptance" 2>&1 & first=$!
 python3 tests/glon-worlds-mcp/sessions.py >"$out/sessions" 2>&1 & fifth=$!
+python3 tests/glon-worlds-mcp/presence.py >"$out/presence" 2>&1 & sixth=$!
+python3 tests/glon-worlds-mcp/launcher.py >"$out/launcher" 2>&1 & seventh=$!
 second=
 if python3 -c 'import mcp' 2>/dev/null; then
     python3 tests/glon-worlds-mcp/official_client.py >"$out/official" 2>&1 & second=$!
@@ -29,6 +31,8 @@ fi
 code=0
 wait "$first" || code=1
 wait "$fifth" || code=1
+wait "$sixth" || code=1
+wait "$seventh" || code=1
 [ -z "$second" ] || wait "$second" || code=1
 [ -z "$third" ] || wait "$third" || code=1
 [ -z "$fourth" ] || wait "$fourth" || code=1

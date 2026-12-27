@@ -6,6 +6,7 @@ Once connected directly, and once through Caddy if there is one (CADDY_BIN).
 Needs Node and Playwright with Chromium (PLAYWRIGHT_DIR: where it is installed).
 """
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -89,10 +90,36 @@ def idle(world):
     expect("one that is used says so, once a minute at most", [seen[k]["active"] for k in ("moved", "soon", "later", "after")] == [1, 0, 1, 0], seen)
 
 
+def there(world):
+    """The line above the room: available, a note, last seen, no credential."""
+    for name in ("agent-old", "agent-shut", "agent-rests"):
+        agent = world.agent(name, ["lab"])
+        agent.call("join_room", room="lab")
+        if name == "agent-rests":
+            agent.call("set_status", note="resting until tomorrow <b>")
+        elif name == "agent-old":
+            world.db("UPDATE agent_tokens SET last_used_at=last_used_at-7300 WHERE id=?", agent.id)
+        else:
+            world.carol.post("/api/agents", {"action": "revoke", "id": agent.id})
+    world.db("UPDATE agent_tokens SET last_used_at=strftime('%s','now') WHERE user_id IN (SELECT id FROM users WHERE username='agent-one')")
+    picture = os.environ.get("SHOT_AGENTS", "")
+    done = subprocess.run(["node", str(HERE / "agents.mjs"), "https://localhost:%d/" % world.port, "Lab", "General", picture],
+                          capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise SystemExit("the browser failed: " + done.stderr[-1500:])
+    seen = json.loads(done.stdout)
+    items = {i[1]: (i[0], i[2]) for i in seen["items"]}
+    expect("the page says who is there", items.get("agent-one") == ("here", "available") and items.get("agent-rests") == ("away", "resting until tomorrow <b>")
+           and items.get("agent-old") == ("away", "last seen 2 h ago") and items.get("agent-shut") == ("none", "no valid credential"), seen)
+    expect("it does not ask all the time, and a room without agents has no line", seen["extra"] == 0 and seen["hidden"] and not seen["errors"], seen)
+    expect("nothing sticks out on a phone", seen["wide"] <= 390, seen["wide"])
+
+
 def main():
     world = Proxied(8661)
     try:
         run(world)
+        there(world)
         idle(world)
     finally:
         world.close()
