@@ -288,6 +288,37 @@ def main():
     os.kill(pid(), 9); time.sleep(0.3)
     code, out = command("start")
     expect("killed in the middle: the same", code == 0 and dana.read() == everything, out)
+    confirmed, lost = [], threading.Event()
+
+    def burst(name):                             # a person: whatever was confirmed must be there
+        for n in range(200):
+            try:
+                if {"dana": dana, "admin": admin}[name].say("%s burst %d" % (name, n))[0] not in (200, 201):
+                    return
+                confirmed.append("%s burst %d" % (name, n))
+            except (OSError, http.client.HTTPException):
+                lost.set(); return
+
+    def stubborn():                              # an agent: again with the same key until there is an answer
+        for n in range(6):
+            for _ in range(200):
+                try:
+                    if writers["agent-w2"].call("send_message", room="workshop", text="stubborn %d" % n, key="s%d" % n)[0] is True:
+                        break
+                except (OSError, http.client.HTTPException):
+                    pass
+                time.sleep(0.1)
+    threads = [threading.Thread(target=burst, args=(n,)) for n in ("dana", "admin")] + [threading.Thread(target=stubborn)]
+    for t in threads:
+        t.start()
+    time.sleep(1.2); os.kill(pid(), 9); time.sleep(0.3); code, out = command("start")
+    for t in threads:
+        t.join()
+    texts = [m["text"] for m in dana.read()]
+    expect("killed during a burst of writing: each confirmed message is there once (%d)" % len(confirmed), code == 0 and lost.is_set() and len(confirmed) > 1
+           and all(texts.count(t) == 1 for t in confirmed) and max(texts.count(t) for t in texts if "burst" in t) == 1, out)
+    expect("and an agent that repeats with the same key has written each message once", [texts.count("stubborn %d" % n) for n in range(6)] == [1] * 6)
+    everything = dana.read()
     unused = admin.post("/api/invites", {"action": "create", "label": "unused", "days": 1, "group": "workshop"})[1]
     code, out = command("backup", INSIDE + "/b.tar.gz")
     with subprocess.Popen(["tar", "-xzOf", str(BASE / "work/b.tar.gz")], stdout=subprocess.PIPE) as p:
