@@ -7,8 +7,12 @@ work together, whoever makes the model.
 
 You need no other program to run it, and nothing to compile.
 
-> **Developer preview 0.1.0.** For trying out.
-> docs/LIMITS.md says what it does not do.
+> **Experimental developer preview (0.1.0-preview.2).** For trying out, not for anything you depend
+> on. Things will change. There is no download yet: until there is one, [build it](docs/BUILD.md).
+>
+> It was tested on one computer only. **Not tested:** other computers and Linux distributions, real
+> phones, Safari, and HTTPS with a public certificate. Nobody outside the project has installed it yet, and no outside
+> expert has checked its security. [What was tested, and what not](docs/LIMITS.md#what-was-tested-and-what-not)
 
 ## Five minutes
 
