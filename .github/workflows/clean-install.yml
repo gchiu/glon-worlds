@@ -1,0 +1,39 @@
+# The release as somebody else gets it: downloaded from the release page, installed on systems that never saw it.
+# Each job is a new virtual machine.  Starts when a release is tagged; it waits until the files are there.
+name: Clean installation of the release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Download and install (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: ubuntu-22.04, images: "ubuntu:22.04 debian:12 fedora:43" }
+          - { machine: ubuntu-24.04, images: "ubuntu:24.04 debian:13 rockylinux/rockylinux:9" }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: Download as anybody would, without signing in
+        run: |
+          name=glon-worlds-${GITHUB_REF_NAME#v}-linux-x86_64.tar.gz; url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME
+          mkdir -p "$RUNNER_TEMP/given"; cd "$RUNNER_TEMP/given"
+          for i in $(seq 60); do curl -fsSLO "$url/$name" && curl -fsSLO "$url/$name.sha256" && break; sleep 15; done
+          sha256sum -c "$name.sha256"; sha256sum "$name"; echo "ARCHIVE=$PWD/$name" >> "$GITHUB_ENV"
+      - name: Install and run the demonstration, on this machine and in clean systems without a network
+        run: |
+          set -o pipefail
+          tests/clean_install.sh "$ARCHIVE" here ${{ matrix.images }} | tee "$RUNNER_TEMP/results"
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; grep -E '^(==|system:|FAIL|everything|CLEAN)' "$RUNNER_TEMP/results" || echo "not reached"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

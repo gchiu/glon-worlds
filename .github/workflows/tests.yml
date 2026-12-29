@@ -72,6 +72,10 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/python3 tests/package.py build/dist/*.tar.gz --bare | tee -a "$RUNNER_TEMP/results"
+      - name: As docs/INSTALL.md says, in clean systems without a network
+        run: |
+          set -o pipefail
+          tests/clean_install.sh build/dist/*.tar.gz here ubuntu:22.04 ubuntu:24.04 debian:12 debian:13 fedora:43 rockylinux/rockylinux:9 | tee -a "$RUNNER_TEMP/results"
       - name: The database of a new installation
         env:
           GLON_WORLDS_ADMIN_PASSWORD: made-up-for-this-test
@@ -94,4 +98,4 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo "### Package"; echo '```'; grep -E 'FAIL|checks|differ' "$RUNNER_TEMP/results" 2>/dev/null || echo "not reached"; echo '```'; sha256sum build/dist/*.tar.gz; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Package"; echo '```'; grep -E 'FAIL|checks|differ|^==|^system|CLEAN' "$RUNNER_TEMP/results" 2>/dev/null || echo "not reached"; echo '```'; sha256sum build/dist/*.tar.gz; } >> "$GITHUB_STEP_SUMMARY"
