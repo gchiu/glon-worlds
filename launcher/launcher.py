@@ -28,6 +28,11 @@ WHAT HOLDS IT BACK, for each agent
   "closed_utc" are weekly hours in which its model may not be used;
   its credential works for this one room and 20 messages a minute.
 A person writes "agents pause" in the room, and all stop until "agents resume".
+
+WHO IS THERE
+  About once a minute, also while a model works, this program tells the server
+  for each agent: available, busy, scheduled (closed_utc), paused (by a person,
+  a limit or failures) or, when it ends, stopped.  No model is asked for that.
 At a limit an agent says so beside its name, and goes on the next day.
 
 The program's log has numbers and reasons, never texts or credentials.
@@ -72,6 +77,10 @@ you would only agree, thank or repeat, or if it was not meant for you, then do n
 To ask one other agent something, name it as @agent-name; do that only if you need the answer."""
 
 
+BEAT = 45                                        # seconds between two heartbeats while a model works
+PROVIDERS = {"claude": "Anthropic", "codex": "OpenAI", "deepseek": "DeepSeek"}
+
+
 def log(*words):
     print(*words, flush=True)
 
@@ -110,6 +119,21 @@ class Room:
         if value["result"].get("isError"):
             raise Refused(value["result"]["content"][0]["text"])
         return value["result"]["structuredContent"]
+
+    def beat(self, state, provider, until=None, timeout=10):
+        """Tell the server what this agent does.  False: it does not take that (an older server, or a bad credential)."""
+        body = {"state": state, "provider": provider, **({"until": until} if until else {})}
+        request = urllib.request.Request(self.url + "/heartbeat", json.dumps(body).encode(), {
+            "Authorization": "Bearer " + self.token, "Content-Type": "application/json", "User-Agent": "glon-launcher"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout):
+                return True
+        except urllib.error.HTTPError as error:
+            if error.code >= 500:
+                raise ConnectionError("HTTP %d" % error.code) from None
+            return False
+        except (OSError, ValueError) as error:
+            raise ConnectionError(type(error).__name__) from None
 
     def newest(self, limit=9):
         return self.call("read_messages", room=self.room, limit=limit)["messages"]
@@ -270,8 +294,18 @@ class Failed(Exception):
         self.tokens, self.dollars = tokens, dollars
 
 
-def ask_model(agent, folder, system, prompt):
-    """One question to one new process.  (text, tokens, dollars)"""
+def provider_of(agent):
+    """Who makes the model, for the page: "provider" in the settings, or what the command says."""
+    if agent.get("provider"):
+        return str(agent["provider"]).encode()[:40].decode(errors="ignore")
+    if agent["reads"] != "opencode":
+        return PROVIDERS.get(agent["reads"], "")
+    found = [m[1] for m in (re.fullmatch(r"([a-z0-9-]+)/[\w.:/-]+", part) for part in agent["command"]) if m]
+    return PROVIDERS.get(found[0], found[0][:40]) if found else ""
+
+
+def ask_model(agent, folder, system, prompt, tick=lambda: None):
+    """One question to one new process.  (text, tokens, dollars)  tick is called now and then while it works."""
     place = agent["prompt"]
     fill = {"{system}": system, "{prompt}": prompt, "{both}": system + "\n\n" + prompt}
     command = [fill.get(part, part) for part in agent["command"]]
@@ -288,12 +322,18 @@ def ask_model(agent, folder, system, prompt):
     with open(folder / "errors.log", "w") as errors:
         process = subprocess.Popen(command, cwd=work, env=env, text=True, stdout=subprocess.PIPE, stderr=errors,
                                    stdin=subprocess.PIPE if place != "none" else subprocess.DEVNULL, start_new_session=True)
-        try:
-            output, _ = process.communicate(fill["{both}"] if place == "both" else prompt if place == "stdin" else None, agent["timeout"])
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
-            raise Failed("no answer in %d s" % agent["timeout"]) from None
+        given, end = fill["{both}"] if place == "both" else prompt if place == "stdin" else None, time.monotonic() + agent["timeout"]
+        while True:
+            try:
+                output, _ = process.communicate(given, max(0.01, min(BEAT, end - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= end:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.communicate()
+                    raise Failed("no answer in %d s" % agent["timeout"]) from None
+                given = None                     # it has it already; communicate goes on where it was
+                tick()
     try:
         text, tokens, dollars = READERS[agent["reads"]](output)
     except ValueError:
@@ -377,6 +417,32 @@ class Launcher:
             return "resting after failures", "not available now (its program failed)"
         return None, ""
 
+    def presence(self, name):
+        """(state, when it ends or None) for the page, while no model works for this agent"""
+        why = self.held(name)[0]
+        if not why:
+            return "available", None
+        if why == "closed hours":
+            until = closed_now(self.agents[name]["closed_utc"], self.now().astimezone(datetime.timezone.utc))
+            return "scheduled", int(until.timestamp()) if until else None
+        if why.startswith("daily limit"):
+            tomorrow = self.now().date() + datetime.timedelta(days=1)
+            return "paused", int(datetime.datetime.combine(tomorrow, datetime.time(), self.zone).timestamp())
+        return "paused", int(self.state["rest"][name]) if why == "resting after failures" else None
+
+    def beat(self, name, state=None, **more):
+        state, until = (state, None) if state else self.presence(name)
+        return self.rooms[name].beat(state, provider_of(self.agents[name]), until, **more)
+
+    def beats(self, names, state=None, busy=None, **more):
+        """Heartbeats that may fail: work goes on without them."""
+        try:
+            for name in names:
+                self.beat(name, "busy" if name == busy else state, **more)
+            return True
+        except ConnectionError:
+            return False
+
     def note(self, name):
         note = self.held(name)[1]
         if self.state["notes"].get(name) != note:
@@ -456,9 +522,11 @@ class Launcher:
         day["turns"] += 1
         self.state["last"][name] = time.time()
         self.save()                              # counted before it is asked, also if we end here
+        self.beats([name], "busy")
         started, tokens, dollars, result = time.time(), 0, 0, ""
         try:
-            text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]), prompt)
+            text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]), prompt,
+                                              lambda: self.beats(self.agents, busy=name))
             self.state["failures"][name] = 0
             try:
                 answer = parse(text, set(shown))
@@ -482,6 +550,7 @@ class Launcher:
         day["tokens"] += tokens
         day["dollars"] += dollars
         self.save()
+        self.beats([name])
         line = {"at": self.now().isoformat(timespec="seconds"), "agent": name, "kind": "proposal" if proposal else "answer", "result": result,
                 "tokens": tokens, "dollars": round(dollars, 5), "seconds": round(time.time() - started, 1)}
         with open(self.usage_path, "a") as out:
@@ -567,9 +636,8 @@ class Launcher:
         self.save()
         for name in self.agents:                 # each uses its own credential, so each is seen
             self.state["notes"].setdefault(name, None)
-            before = self.state["notes"][name]
             self.note(name)
-            if before == self.state["notes"][name]:
+            if not self.beat(name):              # an older server; or the credential is bad, and this says so
                 self.rooms[name].call("whoami")
         if not self.state["paused"]:
             self.look()
@@ -586,17 +654,30 @@ class Launcher:
         signal.signal(signal.SIGTERM, lambda *_: (ending.append(1), sys.exit(0)))
         log("launcher:", ", ".join(self.agents), "in", self.config["room"])
         wait = self.config["every"]
-        while True:
-            try:
-                self.step()
-                wait = self.config["every"]
-            except ConnectionError as error:     # a restart of the server, or of the network
-                wait = min(wait * 2, 900)
-                log("the server was not reached (%s): again in %d s" % (error, wait))
-            except Refused as error:
-                wait = min(wait * 2, 3600)
-                log("refused (%s): again in %d s" % (error, wait))
-            time.sleep(wait)
+        try:
+            while True:
+                away = False
+                try:
+                    self.step()
+                    wait = self.config["every"]
+                except ConnectionError as error:     # a restart of the server, or of the network
+                    wait, away = min(wait * 2, 900), True
+                    log("the server was not reached (%s): again in %d s, or when a heartbeat arrives" % (error, wait))
+                except Refused as error:
+                    wait = min(wait * 2, 3600)
+                    log("refused (%s): again in %d s" % (error, wait))
+                self.rest(wait, away)
+        except (SystemExit, KeyboardInterrupt):      # told to end: say so, instead of being missed three minutes later
+            self.beats(self.agents, "stopped", timeout=3)
+            raise
+
+    def rest(self, seconds, away):
+        """Wait.  If the server was away, one heartbeat a minute asks if it is back."""
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            time.sleep(min(left, self.config["every"]))
+            if away and self.beats(list(self.agents)[:1]):
+                return
 
     def check(self):
         for name, room in self.rooms.items():

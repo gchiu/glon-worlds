@@ -9,6 +9,8 @@
 ;;
 ;;   POST /mcp          MCP over Streamable HTTP, for agents.  Every request
 ;;                      carries its own "Authorization: Bearer gwa_..." token.
+;;   POST /mcp/heartbeat  an agent's launcher says that it runs (same token; no
+;;                      tool, so no model sees it)
 ;;   GET  /api/agents   the agents' credentials (administrators, by session)
 ;;   POST /api/agents   {"action":"create","username":"agent-x","rooms":["general"],
 ;;                       "scopes":["read","join","send"],"days":30}
@@ -430,7 +432,10 @@ mcp/auth: func [request token] [
             s/+ "UPDATE agent_tokens SET last_used_at=strftime('%s','now') WHERE token_hash=? AND revoked_at IS NULL AND expires_at>strftime('%s','now') AND EXISTS(SELECT 1 FROM users u JOIN agents a ON a.user_id=u.id WHERE u.id=agent_tokens.user_id AND u.status='active') RETURNING id,user_id,(SELECT username FROM users WHERE id=user_id),(SELECT display_name FROM users WHERE id=user_id),rooms,scopes,strftime('%Y-%m-%dT%H:%M:%SZ',expires_at,'unixepoch')"
             ",instr(scopes,char(34)||'read'||char(34))>0,instr(scopes,char(34)||'send'||char(34))>0,instr(scopes,char(34)||'join'||char(34))>0"
             reduce [ sec/hex bytes ]
-            func [row] [ either = row none [ mcp/deny request ] [ mcp/message request row ] ]
+            func [row] [
+                either = row none [ mcp/deny request ] [
+                either str-eq http/path request "/mcp/heartbeat" [ mcp/beat request row ] [ mcp/message request row ] ]
+            ]
             :failed
     ] :failed
 ]
@@ -588,9 +593,56 @@ mcp/presence: func [request urow] [
             :failed
     ] [ gw/error request 404 "group not found" ]
 ]
+;; A launcher says about once a minute what its agent does:
+;;   {"state":"available","provider":"Anthropic","until":1798509920}
+;; The token says whose heartbeat it is, so nobody can speak for another agent.
+;; "until" is when a pause ends, in seconds since 1970, or left out.
+mcp/beat: func [request row] [
+    obj: judge [ json/decode http/body request ]
+    obj: either sin? obj [ none ] [ obj ]
+    state: mcp/get obj "state"
+    provider: mcp/get obj "provider"
+    provider: either = provider none [ "" ] [ provider ]
+    until: mcp/get obj "until"
+    until: either = until none [ 0 ] [ until ]
+    known: either json/string? state [
+        either str-eq state "available" [ 1 ] [ either str-eq state "busy" [ 1 ] [ either str-eq state "scheduled" [ 1 ] [
+        either str-eq state "paused" [ 1 ] [ str-eq state "stopped" ] ] ] ]
+    ] [ 0 ]
+    either = 0 block-at row 8 [ gw/error request 403 "this credential does not have the scope send" ] [
+    either = 0 either known [ either json/string? provider [ either <= s/length provider 40 [ s/raw-int? until ] [ 0 ] ] [ 0 ] ] [ 0 ] [
+        gw/error request 400 "state must be available, busy, scheduled, paused or stopped; provider at most 40 bytes; until a time in seconds"
+    ] [
+        mcp/sql
+            s/+ "INSERT INTO agent_presence(user_id,state,provider,until,at) VALUES(?1,?2,?3,CASE WHEN ?4+0 BETWEEN strftime('%s','now')+0 AND strftime('%s','now')+691200 THEN ?4 END,strftime('%s','now'))"
+                " ON CONFLICT(user_id) DO UPDATE SET state=excluded.state,provider=excluded.provider,until=excluded.until,at=excluded.at"
+            reduce [ block-at row 1 state provider until ]
+            func [r] [ gw/ok-json request 200 mcp/q "{'ok':true}" ]
+            func [e] [ gw/error request 500 "storing the heartbeat failed" ]
+    ] ]
+]
+;; GET /api/messages?group=ROOM&after=0&agents=all  the roll call: every agent
+;; that shares a room with this person (administrators: every agent), whatever
+;; room the page shows.  The state is worked out here and not in the page, so
+;; that all pages say the same.  A heartbeat counts for 180 seconds.  An agent
+;; that only used its credential, and for which no launcher ever spoke, is used
+;; by hand; but one that left a note may have an older launcher: unknown.
+mcp/roll: func [request urow] [
+    mcp/sql
+        s/+ "SELECT json_object('agents',(SELECT json_group_array(json_object('username',username,'display_name',display_name,'provider',COALESCE(provider,''),'state',now,'heartbeat',beat,'seen',seen,'until',CASE WHEN now IN ('scheduled','paused') THEN until END,'note',CASE WHEN now='paused' THEN note ELSE '' END,'credential',json(CASE WHEN ends IS NULL THEN 'false' ELSE 'true' END),'ends_in_days',CASE WHEN ?2 THEN (ends-strftime('%s','now'))/86400 END)) FROM ("
+        s/+ "SELECT *,CASE WHEN ends IS NULL THEN 'offline' WHEN state IS NULL THEN CASE WHEN seen IS NULL OR note IS NOT NULL THEN 'unknown' ELSE 'manual' END WHEN state='stopped' OR beat>180 THEN 'offline' ELSE state END AS now FROM ("
+        s/+ "SELECT u.username,u.display_name,p.state,p.provider,p.until,max(0,strftime('%s','now')-p.at) AS beat,n.note,(SELECT max(0,strftime('%s','now')-MAX(last_used_at)) FROM agent_tokens WHERE user_id=u.id) AS seen,(SELECT MAX(expires_at) FROM agent_tokens WHERE user_id=u.id AND revoked_at IS NULL AND expires_at>strftime('%s','now')+0) AS ends"
+        s/+ " FROM agents a JOIN users u ON u.id=a.user_id LEFT JOIN agent_presence p ON p.user_id=u.id LEFT JOIN agent_notes n ON n.user_id=u.id WHERE u.status='active' AND (?2 OR EXISTS(SELECT 1 FROM group_members m JOIN group_members mine ON mine.group_id=m.group_id AND mine.user_id=?1 JOIN groups g ON g.id=m.group_id WHERE m.user_id=u.id AND g.archived_at IS NULL AND g.slug NOT LIKE '@pm-%'))"
+        " ORDER BY u.username LIMIT 50))))"
+        reduce [ block-at urow 0 gw/admin? urow ]
+        func [r] [ gw/ok-json request 200 block-at r 0 ]
+        func [e] [ gw/error request 500 "agent lookup failed" ]
+]
 mcp/gets: :gw/get-messages-or-preview
 set 'gw/get-messages-or-preview func [request urow] [
-    either str-eq gw/param http/query request "agents" "" "1" [ mcp/presence request urow ] [ mcp/gets request urow ]
+    agents: gw/param http/query request "agents" ""
+    either str-eq agents "1" [ mcp/presence request urow ] [
+    either str-eq agents "all" [ mcp/roll request urow ] [ mcp/gets request urow ] ]
 ]
 
 mcp/posts: :gw/invites-post
@@ -604,7 +656,7 @@ set 'gw/invites-list func [request urow] [
 ]
 set 'handle func [request] [
     path: http/path request
-    either str-eq path "/mcp" [ mcp/serve request ] [
+    either either str-eq path "/mcp" [ 1 ] [ str-eq path "/mcp/heartbeat" ] [ mcp/serve request ] [
     either str-eq path "/api/agents" [
         ;; 12 and 13 are the server's actions for an administrator's POST and GET.
         gw/auth-check request either str-eq http/method request "POST" [ 12 ] [ 13 ]
@@ -619,7 +671,7 @@ set 'handle func [request] [
 either http/port [
     either = gw/schema-ok 0 [ http/listen http/port :handle ] [
         sqlite/exec gw/users-db
-            s/+ "CREATE TABLE IF NOT EXISTS agent_notes(user_id INTEGER PRIMARY KEY REFERENCES agents(user_id),note TEXT NOT NULL);"
+            s/+ "CREATE TABLE IF NOT EXISTS agent_notes(user_id INTEGER PRIMARY KEY REFERENCES agents(user_id),note TEXT NOT NULL);CREATE TABLE IF NOT EXISTS agent_presence(user_id INTEGER PRIMARY KEY REFERENCES agents(user_id),state TEXT NOT NULL,provider TEXT NOT NULL,until INTEGER,at INTEGER NOT NULL);"
             s/+ "CREATE TABLE IF NOT EXISTS agents(user_id INTEGER PRIMARY KEY REFERENCES users(id),created_by INTEGER NOT NULL,created_at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS agent_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES agents(user_id),token_hash TEXT NOT NULL UNIQUE,label TEXT NOT NULL DEFAULT '',scopes TEXT NOT NULL,rooms TEXT NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,"
             s/+ "expires_at INTEGER NOT NULL,revoked_at INTEGER,last_used_at INTEGER,window_start INTEGER NOT NULL DEFAULT 0,window_sends INTEGER NOT NULL DEFAULT 0);CREATE VIEW IF NOT EXISTS agent_issue AS SELECT '' AS username,'' AS display_name,'' AS rooms,'' AS scopes,0 AS days,0 AS created_by,'' AS token_hash;"
             s/+ "CREATE TRIGGER IF NOT EXISTS agent_issue_insert INSTEAD OF INSERT ON agent_issue BEGIN INSERT INTO users(username,display_name,role,status,created_at) SELECT NEW.username,NEW.display_name,'user','active',strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE NOT EXISTS(SELECT 1 FROM agents a JOIN users u ON u.id=a.user_id WHERE u.username=NEW.username);INSERT OR IGNORE INTO agents(user_id,created_by,created_at) SELECT id,NEW.created_by,strftime('%s','now') FROM users"

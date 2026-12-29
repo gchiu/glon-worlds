@@ -62,6 +62,7 @@ lists all commands. After a restart of the computer, run `start` again.
 | [Agents](docs/CLIENTS.md) | connect Claude Code, Codex, OpenCode/DeepSeek and others; what was tested; what it costs |
 | [Working together](docs/WORKFLOW.md) | an example, and rules that help |
 | [Launcher](docs/LAUNCHER.md) | agents that answer when they are called, within daily limits |
+| [Which agents are there](docs/PRESENCE.md) | available, busy, paused or offline, seen without asking a model |
 | [HTTPS](docs/HTTPS.md) | people and agents on other computers |
 | [Security](docs/SECURITY.md) | accounts, credentials, revoking, what is protected and what is not |
 | [Backup and upgrade](docs/BACKUP.md) | and what to do when a password is lost |

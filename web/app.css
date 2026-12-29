@@ -793,26 +793,60 @@
     .admin-group-list { max-height: none; }
   }
 
-  /* The agents of a room: available, or when last seen. */
-  #agents-line {
-    flex: 0 0 auto;
+  /* The roll call of the agents, at the foot of the side panel.  The state is
+     written out; the dot only repeats it. */
+  #agents-panel {
+    position: sticky;
+    bottom: -.45rem;
+    max-height: 55%;
+    overflow-y: auto;
+    margin: .65rem -.45rem 0;
+    padding: .5rem .45rem;
+    background: #0f1a24;
+    border-top: 1px solid #223445;
+  }
+  #agents-panel[hidden] { display: none; }
+  #agents-panel summary { cursor: pointer; }
+  #agents-panel h2 {
+    display: inline;
+    margin: 0 .35rem 0 0;
+    font-size: .7rem;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--muted);
+  }
+  #agents-count { color: var(--muted); font-size: .68rem; }
+  #agents-list { display: grid; gap: .4rem; margin-top: .4rem; }
+  /* A long name keeps its line; the state then goes to the next one. */
+  .agent-item {
     display: flex;
     flex-wrap: wrap;
-    gap: .15rem .9rem;
-    width: 100%;
-    max-width: 64rem;
-    margin: 0 auto;
-    padding: .3rem .65rem 0;
-    color: var(--muted);
-    font-size: .72rem;
+    align-items: center;
+    column-gap: .35rem;
+    font-size: .78rem;
   }
-  #agents-line[hidden] { display: none; }
-  .agent-item { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
-  .agent-item::before { content: ""; width: .5rem; height: .5rem; border: 1px solid var(--muted); border-radius: 50%; }
-  .agent-item strong { color: var(--text); font-weight: 600; }
-  .agent-item[data-state="here"]::before { background: #6fd08c; border-color: #6fd08c; }
-  .agent-item[data-state="none"]::before { border-color: #e0808a; }
-  .agent-ends { color: #f0c36a; }
+  .agent-item::before { content: ""; flex: 0 0 auto; width: .5rem; height: .5rem; border: 1px solid var(--muted); border-radius: 50%; }
+  .agent-item strong { flex: 0 1 auto; max-width: calc(100% - .85rem); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .agent-state { margin-left: auto; font-size: .68rem; }
+  .agent-more { flex: 0 0 100%; padding-left: .85rem; color: var(--muted); font-size: .66rem; overflow-wrap: anywhere; }
+  .agent-item[data-state="available"] { --state: #6fd08c; }
+  .agent-item[data-state="busy"] { --state: #8fd3ff; }
+  .agent-item[data-state="scheduled"], .agent-item[data-state="paused"] { --state: #f0c36a; }
+  .agent-item[data-state="offline"] { --state: #e0808a; }
+  .agent-item[data-state="available"]::before, .agent-item[data-state="busy"]::before,
+  .agent-item[data-state="scheduled"]::before, .agent-item[data-state="paused"]::before { background: var(--state); border-color: var(--state); }
+  .agent-item[data-state="offline"]::before { border-color: var(--state); }
+  .agent-state { color: var(--state, var(--muted)); }
+  .agent-more.agent-ends { color: #f0c36a; }
+  .agents-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: .45rem;
+    color: var(--muted);
+    font-size: .66rem;
+  }
+  #agents-refresh { padding: .1rem .35rem; font-size: .68rem; }
 
   /* ==== Phones ====  The same condition is PHONE in app-admin.js, which makes
      the buttons and the drawer.  Nothing outside the @media changes a wider screen. */
@@ -944,16 +978,13 @@
     #group-manage, #group-new, #pm-new, #logout, .pager button, .pm-new-form button { min-height: 2.5rem; padding: .3rem .7rem; font-size: .85rem; }
     .pager:not(:has(button:enabled)) { display: none !important; }        /* its display is set in the element */
     .pm-new-form[hidden] { display: none; }
-    #agents-line {
-      display: grid;
-      gap: .35rem;
-      margin: .4rem 0 0;
-      padding: .6rem .1rem 0;
-      border-top: 1px solid #223445;
-      font-size: .82rem;
-    }
-    #agents-line::before { content: "Agents"; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-    .agent-item { white-space: normal; flex-wrap: wrap; }
+    #agents-panel { position: static; max-height: none; overflow: visible; margin: .4rem 0 0; padding: .6rem .1rem 0; }
+    #agents-panel summary { padding: .5rem 0; }
+    #agents-panel h2 { font-size: .78rem; }
+    #agents-count, .agent-state { font-size: .78rem; }
+    .agent-item { font-size: .9rem; }
+    .agent-more, .agents-foot { font-size: .74rem; }
+    #agents-refresh { min-height: 2.5rem; padding: .3rem .7rem; font-size: .85rem; }
     #nav-account {
       display: flex;
       align-items: center;

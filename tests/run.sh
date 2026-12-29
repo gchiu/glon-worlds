@@ -13,6 +13,7 @@ R=tests/regression
 check acceptance python3 tests/acceptance.py &
 check sessions python3 tests/sessions.py &
 check launcher python3 tests/launcher.py &
+check roll-call python3 tests/roll_call.py &
 check invitations python3 $R/invitations.py &
 wait
 check registration python3 $R/registration_groups.py &
@@ -28,11 +29,12 @@ if have mcp; then check official-client python3 tests/official_client.py; else e
 if command -v node > /dev/null; then check pagination node $R/ui_pagination.js; else echo "skipped  ui_pagination.js: no Node"; fi
 if have playwright; then
     check presence python3 tests/presence.py &
+    check roll-call-page python3 tests/roll_call_page.py &
     check phone-iphone env ONLY=iphone PORT=8675 python3 tests/mobile.py &
     check phone-android env ONLY=android-side PORT=8676 python3 tests/mobile.py &
     check phone-same-desktop env ONLY=rest PORT=8677 python3 tests/mobile.py &
     wait
-else echo "skipped  presence.py, mobile.py: no playwright"; fi
+else echo "skipped  presence.py, roll_call_page.py, mobile.py: no playwright"; fi
 [ ! -s "$out/failed" ] || failed=1
 rm -r "${out:?}"
 exit $failed

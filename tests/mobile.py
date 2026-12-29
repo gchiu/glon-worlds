@@ -99,7 +99,7 @@ def phone(world, kind, apple, browser, name, device, side):
     ok("the drawer is closed at first and cannot be reached", not panel.is_visible() and page.evaluate("getComputedStyle(document.getElementById('groups-panel')).visibility") == "hidden")
     page.tap("#nav-toggle")
     page.wait_for_timeout(300)
-    inside = page.evaluate("""() => ['group-list', 'pm-section', 'pm-new', 'agents-line', 'user', 'logout'].filter(i => !document.getElementById('groups-panel').contains(document.getElementById(i)))""")
+    inside = page.evaluate("""() => ['group-list', 'pm-section', 'pm-new', 'agents-panel', 'user', 'logout'].filter(i => !document.getElementById('groups-panel').contains(document.getElementById(i)))""")
     ok("groups, private messages, agents and account are in it", panel.is_visible() and not inside and page.locator("#logout").is_visible(), inside)
     left, top, right, bottom = page.eval_on_selector("#groups-panel", BOX)
     ok("it is as high as the screen and leaves some of the page", top <= 0 and bottom >= h - 1 and right < w * .9, (left, top, right, bottom))
@@ -285,7 +285,8 @@ def desktop(world, browser):
                 page.route("**/app.css", lambda r: r.fulfill(body=old["app.css"], content_type="text/css"))
                 page.route("**/app-admin.js", lambda r: r.fulfill(body=old["app-admin.js"], content_type="text/javascript"))
             login(page, world, "carol")
-            page.add_style_tag(content=".source-link { display: none !important }")     # newer than the version before
+            # Newer than the version before: the source link, and the agents in the side panel instead of above the room.
+            page.add_style_tag(content=".source-link, #agents-line, #agents-panel { display: none !important }")
             page.wait_for_function("groups.length > 1 && pmLoaded")
             page.wait_for_timeout(400)
             page.click('.group-item[data-slug="lab"]')
@@ -294,7 +295,7 @@ def desktop(world, browser):
             except Exception:
                 shot(page, "desktop-stuck")
                 raise SystemExit("stuck: %s %s %s" % (width, version, page.inner_text("body")[:500]))
-            page.wait_for_selector("#agents-line:not([hidden])")
+            page.wait_for_selector("#agents-line:not([hidden]), #agents-panel:not([hidden])", state="attached")
             page.fill("#text", "one\ntwo\nthree")
             page.locator(".reply-action").last.click()
             page.evaluate("stopPolling = true; clearTimeout(pollTimer); status('', null)")

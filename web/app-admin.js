@@ -1169,78 +1169,135 @@ window.activeMark = function () {
   return "&active=1";
 };
 
-/* ==== AGENTS: AVAILABLE, OR WHEN LAST SEEN ================================
- * A line above the room says which agents belong to it.  An agent's launcher
- * looks for new messages about once a minute; so one seen in the last three
- * minutes is available, unless it left a note why not (its daily limit).
- * The page asks twice a minute, which does not keep a session open.  A server
- * without the agents' connector sends no list, and then there is no line. */
-const AGENT_SECONDS = 180;
-let agentsGroup = null, agentsAt = 0, agentsAsking = false;
-const agentsLineEl = document.createElement("div");
-agentsLineEl.id = "agents-line";
-agentsLineEl.hidden = true;
-agentsLineEl.setAttribute("role", "list");
-agentsLineEl.setAttribute("aria-label", "Agents in this room");
-document.querySelector(".chat-main .toolbar").after(agentsLineEl);
+/* ==== AGENTS: AVAILABLE, OR WHY NOT ====================================
+ * The roll call: the agents that share a room with this person, whatever room
+ * is open.  Their launchers tell the server about once a minute what they do,
+ * and the server works out the state (mcp/roll in app/mcp.glon).  Asking for
+ * it asks no model.  The page asks twice a minute while it is seen, which does
+ * not keep a session open.  A server without the agents' connector sends no
+ * list, and then nothing is shown. */
+const AGENT_STATES = {
+  available: "Available", busy: "Busy", scheduled: "Scheduled pause", paused: "Paused",
+  offline: "Offline", unknown: "Unknown", manual: "Manual"
+};
+let agentsUser = null, agentsAt = 0, agentsGoodAt = 0, agentsAsking = false, agentsSeen = [];
+const agentsEl = document.createElement("details");
+const agentsCountEl = document.createElement("span");
+const agentsListEl = document.createElement("div");
+const agentsWhenEl = document.createElement("span");
+const agentsRefreshEl = document.createElement("button");
+(function () {
+  const summary = document.createElement("summary"), title = document.createElement("h2"), foot = document.createElement("div");
+  agentsEl.id = "agents-panel";
+  agentsEl.hidden = true;
+  agentsEl.open = true;
+  try { agentsEl.open = localStorage.getItem("agents-panel") !== "closed"; } catch (_) { /* then it is open */ }
+  agentsEl.addEventListener("toggle", function () {
+    try { localStorage.setItem("agents-panel", agentsEl.open ? "open" : "closed"); } catch (_) { /* not kept */ }
+  });
+  title.textContent = "Agents";
+  agentsCountEl.id = "agents-count";
+  summary.append(title, agentsCountEl);
+  agentsListEl.id = "agents-list";
+  agentsListEl.setAttribute("role", "list");
+  agentsListEl.setAttribute("aria-label", "Agents");
+  foot.className = "agents-foot";
+  agentsRefreshEl.id = "agents-refresh";
+  agentsRefreshEl.type = "button";
+  agentsRefreshEl.textContent = "Refresh";
+  agentsRefreshEl.setAttribute("aria-label", "Refresh the agents' states");
+  agentsRefreshEl.addEventListener("click", function () { loadAgents(true); });
+  foot.append(agentsWhenEl, agentsRefreshEl);
+  agentsEl.append(summary, agentsListEl, foot);
+  document.getElementById("groups-panel").append(agentsEl);
+})();
 
 function agoText(seconds) {
-  if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + " min ago";
+  if (seconds < 60) return seconds + " s ago";
+  if (seconds < 3600) return Math.round(seconds / 60) + " min ago";
   if (seconds < 172800) return Math.round(seconds / 3600) + " h ago";
   return Math.round(seconds / 86400) + " days ago";
 }
 
-function agentState(a) {
-  if (!a.credential) return ["none", "no valid credential"];
-  if (a.seen === null) return ["away", "never seen"];
-  if (a.seen <= AGENT_SECONDS) return a.note ? ["away", String(a.note)] : ["here", "available"];
-  return ["away", "last seen " + agoText(a.seen)];
+function untilText(seconds) {
+  const end = new Date(seconds * 1000), clock = { hour: "2-digit", minute: "2-digit" };
+  return "until " + (end.toDateString() === new Date().toDateString() ? end.toLocaleTimeString([], clock)
+    : end.toLocaleString([], { weekday: "short", ...clock }));
 }
 
-function renderAgents(agents) {
-  agentsLineEl.replaceChildren();
-  agentsLineEl.hidden = !agents.length;
+/* The small line: who makes the model, why it is paused and how long, and the last heartbeat. */
+function agentDetails(a, state) {
+  const parts = [];
+  if (a.provider) parts.push(String(a.provider));
+  if (!a.credential) parts.push("no valid credential");
+  if (state === "paused" && a.note) parts.push(String(a.note));
+  if (typeof a.until === "number" && (state === "paused" || state === "scheduled")) parts.push(untilText(a.until));
+  if (typeof a.heartbeat === "number") parts.push("heartbeat " + agoText(a.heartbeat));
+  else if (typeof a.seen === "number") parts.push((state === "manual" ? "no launcher, last used " : "no heartbeat yet, last used ") + agoText(a.seen));
+  else parts.push("no heartbeat yet");
+  return parts.join(" \u00b7 ");
+}
+
+function renderAgents(agents, lost) {
+  agentsEl.hidden = !agents.length;
+  agentsListEl.replaceChildren();
+  let free = 0;
   for (const a of agents) {
-    const state = agentState(a);
-    const item = document.createElement("span");
+    const state = !lost && Object.hasOwn(AGENT_STATES, a.state) ? a.state : "unknown";
+    if (state === "available") free += 1;
+    const item = document.createElement("div");
     item.className = "agent-item";
-    item.dataset.state = state[0];
+    item.dataset.agent = String(a.username);
+    item.dataset.state = state;
     item.setAttribute("role", "listitem");
     const name = document.createElement("strong");
     name.textContent = String(a.display_name || a.username);
-    const text = document.createElement("span");
-    text.textContent = state[1];
-    item.append(name, text);
+    const label = document.createElement("span");
+    label.className = "agent-state";
+    label.textContent = AGENT_STATES[state];
+    const more = document.createElement("span");
+    more.className = "agent-more";
+    more.textContent = lost ? "the server was not reached" : agentDetails(a, state);
+    item.append(name, label, more);
     if (typeof a.ends_in_days === "number" && a.ends_in_days < 14) {
       const ends = document.createElement("span");
-      ends.className = "agent-ends";
+      ends.className = "agent-more agent-ends";
       ends.textContent = "credential ends in " + a.ends_in_days + (a.ends_in_days === 1 ? " day" : " days");
       item.append(ends);
     }
-    agentsLineEl.append(item);
+    agentsListEl.append(item);
   }
+  agentsCountEl.textContent = lost ? "not up to date" : free + " of " + agents.length + " available";
+  if (!lost) agentsWhenEl.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-async function loadAgents() {
-  const slug = currentUser && currentGroupInfo && currentGroupInfo.role !== "none" && !isPMView() ? String(currentGroup) : null;
-  if (slug !== agentsGroup) {
-    agentsGroup = slug;
-    agentsAt = 0;
+async function loadAgents(now) {
+  const user = currentUser ? String(currentUser.username || currentUser) : null;
+  if (user !== agentsUser) {
+    agentsUser = user;
+    agentsAt = agentsGoodAt = 0;
+    agentsSeen = [];
     renderAgents([]);
   }
-  if (!slug || agentsAsking || document.visibilityState === "hidden" || Date.now() - agentsAt < 30000) return;
+  if (!user || agentsAsking || (now !== true && (document.visibilityState === "hidden" || Date.now() - agentsAt < 30000))) return;
   agentsAt = Date.now();
   agentsAsking = true;
+  agentsRefreshEl.disabled = true;
   try {
-    const res = await fetch("/api/messages?group=" + encodeURIComponent(slug) + "&after=0&agents=1", {
-      cache: "no-store", headers: { Accept: "application/json" }
-    });
+    const res = await fetch("/api/messages?after=0&agents=all", { cache: "no-store", headers: { Accept: "application/json" } });
     const data = res.ok ? await res.json() : null;
-    if (slug === agentsGroup) renderAgents(data && Array.isArray(data.agents) ? data.agents : []);
+    if (user === agentsUser && data) {
+      agentsGoodAt = Date.now();
+      agentsSeen = Array.isArray(data.agents) ? data.agents : [];
+      renderAgents(agentsSeen);
+    }
   } catch (_) {
     /* The messages' own polling says when the server is away. */
   } finally {
     agentsAsking = false;
+    agentsRefreshEl.disabled = false;
+    /* What was true a while ago is not shown as if it were true now. */
+    if (user === agentsUser && agentsSeen.length && Date.now() - agentsGoodAt > (now === true ? 0 : 75000) && agentsGoodAt < agentsAt) renderAgents(agentsSeen, true);
   }
 }
 setInterval(loadAgents, 1000);
@@ -1455,13 +1512,11 @@ if (phoneQuery) (function () {
     if (isPhone()) {
       headerEl.append(refreshEl);
       refreshEl.setAttribute("aria-label", "Refresh");
-      panelEl.insertBefore(agentsLineEl, accountEl);
       accountEl.append(userEl, logoutEl);
     } else {
       setNav(false);
       toolbarEl.append(refreshEl);
       refreshEl.removeAttribute("aria-label");
-      toolbarEl.after(agentsLineEl);
       headerEl.append(userEl, logoutEl);
     }
     room();
