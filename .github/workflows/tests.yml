@@ -1,6 +1,7 @@
 # Builds Glon Worlds from source and runs its tests, without credentials and without any AI model.
 # One system only: Ubuntu 22.04 on x86-64.  It says nothing about others.
-name: Tests
+# Layouts on phones are in browsers.yml, which fails by itself.
+name: Core tests
 
 on:
   pull_request:
@@ -12,34 +13,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: core-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   source:
-    name: Source (Ubuntu 22.04)
+    name: Server, credentials, launcher, MCP, page (Ubuntu 22.04)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0              # tests/mobile.py compares with an older version of the page
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"      # the official MCP package needs 3.11 or later
-      - name: Libraries and browsers
+      - name: Libraries and Chromium
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy build-essential libssl-dev libsqlite3-dev
           pip install -q playwright==1.63.0 mcp==2.4.1
-          python3 -m playwright install --with-deps chromium webkit
+          python3 -m playwright install --with-deps chromium
       - name: Build the runtime; frozen S1 must be unchanged
         run: runtime/build.sh
       - name: Tests of the source
         run: |
           set -o pipefail
-          tests/run.sh | tee "$RUNNER_TEMP/results"
+          tests/run.sh core | tee "$RUNNER_TEMP/results"
           # Here everything is installed, so a test that is skipped is a mistake.
           ! grep '^skipped' "$RUNNER_TEMP/results"
       - name: Frozen S1 after the tests

@@ -1,0 +1,52 @@
+# Layouts on phones, in WebKit (as on an iPhone) and Chromium, and the desktop's pictures.
+# Apart from the core tests, so that a failure here is seen and does not hide theirs.
+# Known: the iPhone layout failed in 1 of the first 6 complete runs, for a reason not yet found (29 December 2026).
+name: Browser compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phones:
+    name: Phone and desktop layouts (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0              # tests/mobile.py compares with an older version of the page
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Libraries and browsers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy build-essential libssl-dev libsqlite3-dev
+          pip install -q playwright==1.63.0
+          python3 -m playwright install --with-deps chromium webkit
+      - name: Build the runtime; frozen S1 must be unchanged
+        run: runtime/build.sh
+      - name: Layouts
+        run: |
+          set -o pipefail
+          tests/run.sh phones | tee "$RUNNER_TEMP/results"
+          # Here everything is installed, so a test that is skipped is a mistake.
+          ! grep '^skipped' "$RUNNER_TEMP/results"
+      - name: Frozen S1 after the tests
+        run: cd build/runtime && sha256sum -c ../../runtime/S1.sha256
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Layouts"; echo '```'; cat "$RUNNER_TEMP/results" 2>/dev/null || echo "not reached"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
