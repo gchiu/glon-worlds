@@ -39,6 +39,7 @@ The program's log has numbers and reasons, never texts or credentials.
 """
 import datetime
 import fcntl
+import http.client
 import json
 import os
 import pathlib
@@ -132,7 +133,7 @@ class Room:
             if error.code >= 500:
                 raise ConnectionError("HTTP %d" % error.code) from None
             return False
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             raise ConnectionError(type(error).__name__) from None
 
     def newest(self, limit=9):
@@ -323,17 +324,23 @@ def ask_model(agent, folder, system, prompt, tick=lambda: None):
         process = subprocess.Popen(command, cwd=work, env=env, text=True, stdout=subprocess.PIPE, stderr=errors,
                                    stdin=subprocess.PIPE if place != "none" else subprocess.DEVNULL, start_new_session=True)
         given, end = fill["{both}"] if place == "both" else prompt if place == "stdin" else None, time.monotonic() + agent["timeout"]
-        while True:
-            try:
-                output, _ = process.communicate(given, max(0.01, min(BEAT, end - time.monotonic())))
-                break
-            except subprocess.TimeoutExpired:
-                if time.monotonic() >= end:
+        try:
+            while True:
+                try:
+                    output, _ = process.communicate(given, max(0.01, min(BEAT, end - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= end:
+                        raise Failed("no answer in %d s" % agent["timeout"]) from None
+                    given = None                 # it has it already; communicate goes on where it was
+                    tick()
+        finally:
+            if process.returncode is None:       # too late, or the launcher is told to end: no model works on alone
+                try:
                     os.killpg(process.pid, signal.SIGKILL)
-                    process.communicate()
-                    raise Failed("no answer in %d s" % agent["timeout"]) from None
-                given = None                     # it has it already; communicate goes on where it was
-                tick()
+                except ProcessLookupError:
+                    pass
+                process.wait()
     try:
         text, tokens, dollars = READERS[agent["reads"]](output)
     except ValueError:
@@ -374,6 +381,8 @@ def repository_news(repository, heads):
 class Launcher:
     def __init__(self, path):
         self.config = {**DEFAULTS, **json.loads(pathlib.Path(path).read_text())}
+        if not self.config["every"] > 0:
+            raise SystemExit('"every" is a number of seconds above 0')
         self.home = pathlib.Path(self.config["home"]).expanduser()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.zone = zoneinfo.ZoneInfo(self.config["zone"])
@@ -526,7 +535,7 @@ class Launcher:
         started, tokens, dollars, result = time.time(), 0, 0, ""
         try:
             text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]), prompt,
-                                              lambda: self.beats(self.agents, busy=name))
+                                              lambda: self.beats(self.agents, busy=name, timeout=3))
             self.state["failures"][name] = 0
             try:
                 answer = parse(text, set(shown))

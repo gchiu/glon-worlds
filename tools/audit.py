@@ -76,7 +76,7 @@ for place, content in texts():
             if reason:
                 harmless.setdefault((reason, found), 0); harmless[reason, found] += 1
             else:
-                bad.append((kind, place, found[:12] + "..." if kind in ("Glon Worlds credential", "API key", "bearer token") else found))
+                bad.append((kind, place, found[:12] + "..." if kind in ("Glon Worlds credential", "API key", "bearer token") else found[:2] + "..." if kind == "e-mail address" else found))
     if not binary:
         for word in re.findall(r"(?<![\w+/=-])[A-Za-z0-9+/_-]{40,}(?![\w+/=-])", text):   # a random text without a known form
             entropy = -sum(word.count(c) / len(word) * math.log2(word.count(c) / len(word)) for c in set(word))

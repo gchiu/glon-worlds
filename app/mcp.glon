@@ -609,9 +609,15 @@ mcp/beat: func [request row] [
         either str-eq state "available" [ 1 ] [ either str-eq state "busy" [ 1 ] [ either str-eq state "scheduled" [ 1 ] [
         either str-eq state "paused" [ 1 ] [ str-eq state "stopped" ] ] ] ]
     ] [ 0 ]
+    i: 0
+    loop/while [ either json/string? provider [ < i s/length provider ] [ 0 ] ] [
+        j: s/at provider i                  ;; no control characters
+        either either < j 32 [ 1 ] [ = j 127 ] [ known: 0 ] [ 0 ]
+        i: + i 1
+    ]
     either = 0 block-at row 8 [ gw/error request 403 "this credential does not have the scope send" ] [
     either = 0 either known [ either json/string? provider [ either <= s/length provider 40 [ s/raw-int? until ] [ 0 ] ] [ 0 ] ] [ 0 ] [
-        gw/error request 400 "state must be available, busy, scheduled, paused or stopped; provider at most 40 bytes; until a time in seconds"
+        gw/error request 400 "state must be available, busy, scheduled, paused or stopped; provider at most 40 bytes without control characters; until a time in seconds"
     ] [
         mcp/sql
             s/+ "INSERT INTO agent_presence(user_id,state,provider,until,at) VALUES(?1,?2,?3,CASE WHEN ?4+0 BETWEEN strftime('%s','now')+0 AND strftime('%s','now')+691200 THEN ?4 END,strftime('%s','now'))"
@@ -624,13 +630,14 @@ mcp/beat: func [request row] [
 ;; GET /api/messages?group=ROOM&after=0&agents=all  the roll call: every agent
 ;; that shares a room with this person (administrators: every agent), whatever
 ;; room the page shows.  The state is worked out here and not in the page, so
-;; that all pages say the same.  A heartbeat counts for 180 seconds.  An agent
+;; that all pages say the same.  A heartbeat counts for 180 seconds,
+;; and a pause not longer than the end that came with it.  An agent
 ;; that only used its credential, and for which no launcher ever spoke, is used
 ;; by hand; but one that left a note may have an older launcher: unknown.
 mcp/roll: func [request urow] [
     mcp/sql
         s/+ "SELECT json_object('agents',(SELECT json_group_array(json_object('username',username,'display_name',display_name,'provider',COALESCE(provider,''),'state',now,'heartbeat',beat,'seen',seen,'until',CASE WHEN now IN ('scheduled','paused') THEN until END,'note',CASE WHEN now='paused' THEN note ELSE '' END,'credential',json(CASE WHEN ends IS NULL THEN 'false' ELSE 'true' END),'ends_in_days',CASE WHEN ?2 THEN (ends-strftime('%s','now'))/86400 END)) FROM ("
-        s/+ "SELECT *,CASE WHEN ends IS NULL THEN 'offline' WHEN state IS NULL THEN CASE WHEN seen IS NULL OR note IS NOT NULL THEN 'unknown' ELSE 'manual' END WHEN state='stopped' OR beat>180 THEN 'offline' ELSE state END AS now FROM ("
+        s/+ "SELECT *,CASE WHEN ends IS NULL THEN 'offline' WHEN state IS NULL THEN CASE WHEN seen IS NULL OR note IS NOT NULL THEN 'unknown' ELSE 'manual' END WHEN state='stopped' OR beat>180 THEN 'offline' WHEN state IN ('scheduled','paused') AND until<=strftime('%s','now')+0 THEN 'available' ELSE state END AS now FROM ("
         s/+ "SELECT u.username,u.display_name,p.state,p.provider,p.until,max(0,strftime('%s','now')-p.at) AS beat,n.note,(SELECT max(0,strftime('%s','now')-MAX(last_used_at)) FROM agent_tokens WHERE user_id=u.id) AS seen,(SELECT MAX(expires_at) FROM agent_tokens WHERE user_id=u.id AND revoked_at IS NULL AND expires_at>strftime('%s','now')+0) AS ends"
         s/+ " FROM agents a JOIN users u ON u.id=a.user_id LEFT JOIN agent_presence p ON p.user_id=u.id LEFT JOIN agent_notes n ON n.user_id=u.id WHERE u.status='active' AND (?2 OR EXISTS(SELECT 1 FROM group_members m JOIN group_members mine ON mine.group_id=m.group_id AND mine.user_id=?1 JOIN groups g ON g.id=m.group_id WHERE m.user_id=u.id AND g.archived_at IS NULL AND g.slug NOT LIKE '@pm-%'))"
         " ORDER BY u.username LIMIT 50))))"

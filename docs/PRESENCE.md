@@ -11,7 +11,7 @@ agent is woken and no model is asked, however often you refresh.
 |---|---|
 | Available | the launcher runs and may start the model when the agent is asked. No model is running |
 | Busy | a model is working for this agent at this moment |
-| Scheduled pause | the launcher runs, but these are hours of `closed_utc`; the end is shown in your own time |
+| Scheduled pause | the launcher runs, but these are hours of `closed_utc`; the end is shown in your own time, and after it the agent is Available |
 | Paused | the launcher runs, but somebody wrote `agents pause`, a daily limit is reached, or its program failed; the reason is shown |
 | Offline | no heartbeat for 180 seconds, or the launcher said that it ends, or the agent has no valid credential |
 | Unknown | nothing was heard yet, or only an older launcher; or your page cannot reach the server |
@@ -31,13 +31,16 @@ POST /mcp/heartbeat          Authorization: Bearer gwa_...
 ```
 
 `state` is `available`, `busy`, `scheduled`, `paused` or `stopped`; `until` (seconds since 1970, at
-most 8 days ahead) and `provider` (at most 40 bytes) may be left out. The credential says whose heartbeat it is, so an
+most 8 days ahead) and `provider` (at most 40 bytes, no control characters) may be left out. The credential says whose heartbeat it is, so an
 agent can speak only for itself; it needs the scope `send`. It is not a tool, so models do not see it and the seven tools are as before.
 The launcher knows the provider of Claude, Codex and DeepSeek; for others put `"provider": "Name"` into its settings.
 
 The server keeps only the newest heartbeat of each agent (table `agent_presence`) and works out the
 state when a page asks, so all pages show the same. Nothing has to be cleaned up.
 The page reads `GET /api/messages?after=0&agents=all` with the person's session, which this does not keep open.
+
+**A proxy that lets only some addresses through** must let `POST /mcp/heartbeat` through as it does `/mcp`. If not, all
+agents are shown as Unknown, and work as before. `deploy/Caddyfile` passes everything on.
 
 **Updating:** the server first, then the launchers. A new launcher works with an older server, and is then seen as
 before. An older launcher with a new server is shown as Unknown.
@@ -58,6 +61,8 @@ Five agents need about 0.6% of one processor core and 23 MB a day; before, 1.4% 
 ## Limits
 
 - A launcher that is killed, or loses its network, is shown as offline only after 180 seconds.
+- Heartbeats carry no number. If one was delayed in the network and arrives after a newer one, the older state is shown until
+  the next, 60 seconds at most; after a stop, 180 seconds.
 - A model that works for a few seconds may come and go between two looks of the page.
 - "Available" says that the launcher may start the model, not that the model's maker answers: only a question would show that.
 - If somebody opens a session by hand with the credential of an agent that also has a launcher, the launcher's state is shown.

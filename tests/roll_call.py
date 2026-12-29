@@ -7,8 +7,10 @@ import importlib.util
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 from worlds import CERT, FAILS, ROOT, Person, World, expect
@@ -96,8 +98,21 @@ def server(world):
     beat(world, one, {"state": "stopped"})
     expect("one that says it ends is offline at once", states(world.alice)["agent-one"] == "offline")
 
-    for bad in ({}, {"state": "happy"}, {"state": 1}, {"state": "busy", "provider": 1}, {"state": "busy", "provider": "x" * 41}, {"state": "busy", "until": "soon"}, [], "{"):
+    for bad in ({}, {"state": "happy"}, {"state": 1}, {"state": "busy", "provider": 1}, {"state": "busy", "provider": "x" * 41}, {"state": "busy", "until": "soon"}, [], "{",
+                {"state": "busy", "until": 10 ** 38}, {"state": "busy", "until": 1.5}, {"state": "busy", "provider": "a\nb"}, {"state": "busy", "provider": "a\0b"}, {"state": "busy", "provider": "\x7f"},
+                '{"state":"available","state":"busy"}', '{"state":"busy","x":%s}' % ("[" * 1900 + "]" * 1900)):
         expect("refused: %s" % json.dumps(bad)[:40], beat(world, one, bad)[0] == 400, beat(world, one, bad))
+    expect("a body above 4096 bytes is not read", beat(world, one, {"state": "busy", "x": "y" * 9000})[0] == 413)
+    expect("a name that is not ASCII is taken as it is", beat(world, one, {"state": "busy", "provider": "Zhōng <b>&"})[0] == 200 and roll(world.alice)["agent-one"]["provider"] == "Zhōng <b>&")
+    for state in ("scheduled", "paused"):        # its launcher was heard a moment ago, and the end that it gave is past
+        beat(world, one, {"state": state, "until": int(time.time()) + 60})
+        world.db("UPDATE agent_presence SET until=until-61")
+        a = roll(world.alice)["agent-one"]
+        expect("a pause is not shown beyond its end: " + state, (a["state"], a["until"]) == ("available", None), a)
+    world.db("UPDATE agent_presence SET at=at-181")
+    expect("but an old heartbeat stays offline", states(world.alice)["agent-one"] == "offline")
+    members = lambda person: {m["username"] for m in person.get("/api/groups?members=lab")[1]["members"]}
+    expect("the roll call names nobody that the list of members does not", set(states(world.alice)) <= members(world.alice), members(world.alice))
     expect("no credential, no heartbeat", world.request("POST", "/mcp/heartbeat", {"state": "busy"})[0] == 401)
     expect("nor with a person's session", world.request("POST", "/mcp/heartbeat", {"state": "busy"}, world.carol.headers)[0] == 401)
     expect("nor from a page of another site", beat(world, one, {"state": "busy"}, Origin="https://evil.example")[0] == 403)
@@ -241,7 +256,51 @@ def launchers(world):
     except L.Failed as error:
         expect("the time limit still holds", 0.9 < time.monotonic() - started < 3, error)
 
+    # The server hangs while a model works: that must not move the model's time limit much.
+    hang = socket.create_server(("127.0.0.1", 0))
+    whole = {n: r.url for n, r in long.rooms.items()}
+    for r in long.rooms.values():
+        r.url = "http://127.0.0.1:%d/mcp" % hang.getsockname()[1]
+    long.agents["agent-l1"]["timeout"], started = 1, time.monotonic()
+    try:
+        L.ask_model(long.agents["agent-l1"], long.home, "s", "p", lambda: long.beats(long.agents, busy="agent-l1", timeout=3))
+    except L.Failed:
+        pass
+    expect("a server that hangs delays the time limit by one heartbeat's 3 seconds at most", time.monotonic() - started < 5, time.monotonic() - started)
+    hang.close()
+
+    # Something answers that is not HTTP.
+    odd = socket.create_server(("127.0.0.1", 0))
+    def nonsense():
+        with odd.accept()[0] as c:
+            c.recv(4096)
+            c.sendall(b"nonsense\r\n\r\n")
+    threading.Thread(target=nonsense, daemon=True).start()
+    long.rooms["agent-l1"].url = "http://127.0.0.1:%d/mcp" % odd.getsockname()[1]
+    expect("an answer that is not HTTP does not end the launcher", long.beats(["agent-l1"]) is False)
+    odd.close()
+    for n, r in long.rooms.items():
+        r.url = whole[n]
+
+    # A launcher that is stopped while its model works takes the model with it.
+    alive = lambda: subprocess.run(["pgrep", "-f", str(base / "model.py")], capture_output=True, text=True).stdout.split()
+    near = start(laptop)
+    world.alice.post("/api/messages", {"group": "lab", "text": "@agent-l2 please work too"})
+    expect("a model works", wait_for(lambda: now()["agent-l2"] == "busy" and alive()), now())
+    near.send_signal(signal.SIGTERM)
+    near.wait(timeout=10)
+    expect("stopped while a model works: offline at once, and no model is left", now()["agent-l2"] == "offline" and not alive(), (now(), alive()))
+    for value in (0, -1):
+        bad = base / "bad.json"
+        bad.write_text(json.dumps({**json.loads(laptop.read_text()), "every": value}))
+        try:
+            L.Launcher(bad)
+            expect("every must be above 0", False)
+        except SystemExit:
+            expect("every must be above 0", True)
+
     # An older server does not know heartbeats.
+    (base / "go").write_text("")                 # agent-l2's question is still open, and may be answered now
     calls = []
     long.rooms["agent-l1"].beat = lambda *a, **k: False
     whole, long.rooms["agent-l1"].call = long.rooms["agent-l1"].call, lambda tool, **k: (calls.append(tool), whole(tool, **k))[1]
