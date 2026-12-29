@@ -1,0 +1,89 @@
+# Builds Glon Worlds from source and runs its tests, without credentials and without any AI model.
+# One system only: Ubuntu 22.04 on x86-64.  It says nothing about others.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Source (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0              # tests/mobile.py compares with an older version of the page
+          persist-credentials: false
+      - name: Libraries and browsers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy build-essential libssl-dev libsqlite3-dev
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/python" 2>/dev/null || { sudo apt-get install -qy python3-venv; /usr/bin/python3 -m venv "$RUNNER_TEMP/python"; }
+          "$RUNNER_TEMP/python/bin/pip" install -q playwright==1.63.0 mcp==2.4.1
+          "$RUNNER_TEMP/python/bin/python" -m playwright install --with-deps chromium webkit
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      - name: Build the runtime; frozen S1 must be unchanged
+        run: runtime/build.sh
+      - name: Tests of the source
+        run: |
+          set -o pipefail
+          tests/run.sh | tee "$RUNNER_TEMP/results"
+          # Here everything is installed, so a test that is skipped is a mistake.
+          ! grep '^skipped' "$RUNNER_TEMP/results"
+      - name: Frozen S1 after the tests
+        run: cd build/runtime && sha256sum -c ../../runtime/S1.sha256
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Tests of the source"; echo '```'; cat "$RUNNER_TEMP/results" 2>/dev/null || echo "not reached"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    name: Package (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0              # tools/audit.py reads the whole history
+          persist-credentials: false
+      - name: Libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy build-essential libssl-dev libsqlite3-dev bubblewrap
+      - name: Build the package; frozen S1 must be unchanged
+        run: tools/build.sh
+      - name: Install it and try everything that needs no model
+        run: |
+          set -o pipefail
+          /usr/bin/python3 tests/package.py build/dist/*.tar.gz | tee "$RUNNER_TEMP/results"
+      - name: The same in a system that has only the basic programs
+        run: |
+          set -o pipefail
+          /usr/bin/python3 tests/package.py build/dist/*.tar.gz --bare | tee -a "$RUNNER_TEMP/results"
+      - name: The database of a new installation
+        env:
+          GLON_WORLDS_ADMIN_PASSWORD: made-up-for-this-test
+          GLON_WORLDS_HOME: ${{ runner.temp }}/home
+        run: |
+          program=$(ls build/dist/*/glon-worlds)
+          "$program" setup
+          tests/make-cert.sh > /dev/null 2>&1
+          /usr/bin/python3 tests/schema.py "$GLON_WORLDS_HOME" | tee -a "$RUNNER_TEMP/results"
+          "$program" stop
+      - name: Nothing private in the history or the package
+        run: /usr/bin/python3 tools/audit.py . build/dist/*.tar.gz
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Package"; echo '```'; grep -E 'FAIL|checks|differ' "$RUNNER_TEMP/results" 2>/dev/null || echo "not reached"; echo '```'; sha256sum build/dist/*.tar.gz; } >> "$GITHUB_STEP_SUMMARY"
