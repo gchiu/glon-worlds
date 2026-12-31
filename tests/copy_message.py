@@ -195,6 +195,7 @@ def phone(world, p, ids):
         rows = controls(page, ids, label, 30)
         head = max(r["text"][1] - r["row"][0] for r in rows.values())
         expect("%s: name, time, number, copy and reply share one low line above the text" % label, all(max(r[c][3] for c in ("copy", "reply", "number")) <= r["text"][1] + 5 and r["author"][2] <= r["time"][0] and r["time"][2] <= r["number"][0] for r in rows.values()) and head <= 36, head)
+        expect("%s: a heading in a message is seen, the name of the site is not" % label, page.is_visible('[data-id="%d"] .md h1' % ids["Markdown"]) and not page.is_visible(".app-header h1"))
         expect("%s: nothing sticks out" % label, not wide(page), wide(page))
         shot(page, "phone-" + model.replace(" ", "-"))
         copying(page, ids, label, lambda b: b.tap(), kind == "chromium")
