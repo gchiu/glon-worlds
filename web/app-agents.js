@@ -33,6 +33,8 @@ const agentUi = (function () {
 
   /* The form for an agent on one of the computers */
   ui.hostCreate = button("hosted-create", "Create agent", function () { openHostedForm(null); });
+  ui.hostCreate.disabled = true;                 /* until the lists are loaded and a computer is approved */
+  ui.hostWhy = agentNode("p", { id: "hosted-why", className: "admin-selected", textContent: "Loading\u2026" });
   ui.hostTitle = agentNode("h3", {});
   ui.hostName = agentNode("input", { id: "hosted-name", autocomplete: "off", spellcheck: false, maxLength: 26 });
   ui.hostName.setAttribute("autocapitalize", "none");
@@ -114,10 +116,10 @@ const agentUi = (function () {
 
   ui.list = agentNode("div", { id: "agent-list", className: "agent-admin-list" });
   ui.list.setAttribute("role", "list");
+  ui.computers = agentNode("div", { className: "admin-form" }, agentNode("h3", { textContent: "Computers" }), ui.hosts);
   ui.advanced = agentNode("details", { id: "agent-advanced" }, agentNode("summary", { textContent: "Advanced: external development workers" }),
     agentNode("p", { className: "admin-selected", textContent: "For a program that you start yourself, such as a development session. It needs a terminal on its computer." }), ui.create, ui.form, ui.made);
-  adminTabState.sections.agents.append(agentNode("h3", { textContent: "Agents and workers" }), ui.hint, ui.hostCreate, ui.hostForm, ui.list,
-    agentNode("h3", { textContent: "Computers" }), ui.hosts, ui.advanced);
+  adminTabState.sections.agents.append(agentNode("h3", { textContent: "Agents and workers" }), ui.hint, ui.hostCreate, ui.hostWhy, ui.hostForm, ui.list, ui.computers, ui.advanced);
 
   /* Closing the management, or signing out, takes the credential away.  A touch beside
    * the card is easily made by mistake: while a credential is shown it does nothing. */
@@ -326,7 +328,15 @@ function presetsOf(h) { return h && Array.isArray(h.presets) ? h.presets.filter(
 
 function renderAgentHosts() {
   agentUi.hosts.replaceChildren();
-  agentUi.hostCreate.disabled = !agentAdminHosts.some(function (h) { return h.approved; });
+  const ready = agentAdminHosts.some(function (h) { return h.approved && presetsOf(h).length; });
+  const asks = agentAdminHosts.filter(function (h) { return !h.approved; });
+  agentUi.hostCreate.disabled = !ready;
+  agentUi.hostWhy.hidden = ready;
+  agentUi.hostWhy.textContent = asks.length ? "First approve the computer that shall run your agents: " + asks.map(function (h) { return String(h.name); }).join(", ") + ", just below."
+    : agentAdminHosts.length ? "Your computer has not sent its models yet. Open this tab again in a moment." : "No computer can run agents yet. It must first be set up to ask here.";
+  /* What waits for a person comes before the list. */
+  const place = asks.length ? agentUi.hostWhy : agentUi.list;
+  if (place.nextElementSibling !== agentUi.computers) place.after(agentUi.computers);
   if (!agentAdminHosts.length) agentUi.hosts.append(agentNode("p", { className: "admin-selected", textContent: "No computer has asked to run agents yet." }));
   for (const h of agentAdminHosts) {
     const name = String(h.name), state = !h.approved ? "waiting" : hostHere(h) ? "online" : "offline";
@@ -446,7 +456,7 @@ function openHostedForm(h) {
 
 function saveHosted() {
   const ui = agentUi, h = hostedFormFor, turns = Number(ui.hostTurns.value), most = Number(ui.hostTurns.max);
-  const name = h ? String(h.username) : "agent-" + ui.hostName.value.trim().toLowerCase();
+  const name = h ? String(h.username) : "agent-" + ui.hostName.value.trim().toLowerCase().replace(/^agent-/, "");
   const wrong = !/^agent-[a-z0-9][a-z0-9-]{0,25}$/.test(name) ? "The username needs a-z, 0-9 or -, and at most 32 characters together."
     : !ui.hostPreset.value ? "This computer offers no model now." : !ui.hostRoom.value ? "Choose a room."
         : !Number.isInteger(turns) || turns < 1 || turns > most ? "Answers a day: 1 to " + most + "."
@@ -481,7 +491,7 @@ async function watchHosted(name) {
 
 function saveAgent() {
   const a = agentFormFor, days = Number(agentUi.days.value);
-  const name = a ? a.username : agentUi.kind.value + agentUi.name.value.trim().toLowerCase();
+  const name = a ? a.username : agentUi.kind.value + agentUi.name.value.trim().toLowerCase().replace(/^agent-(worker-)?/, "");
   const rooms = agentChosen(agentUi.rooms), scopes = agentChosen(agentUi.rights);
   const wrong = !a && !/^agent-[a-z0-9-]{1,26}$/.test(name) || !a && !agentUi.name.value.trim() ? "The username needs a-z, 0-9 or -, and at most 32 characters together."
     : !a && agentUi.kind.value === "agent-" && name.startsWith("agent-worker-") ? "This name is a worker's: choose the kind Worker."

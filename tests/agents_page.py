@@ -41,6 +41,7 @@ def run(world, page, label, tap):
             page.locator("#nav-toggle").tap()
         press("#group-manage"); page.wait_for_selector("#admin-panel:not([hidden])"); press("#admin-tab-agents")
         page.wait_for_function("typeof agentAdminList !== 'undefined' && agentAdminRooms.length")
+        page.evaluate("loadAgentAdmin()")       # and until the list is not drawn again under the pointer
         if not page.evaluate("document.getElementById('agent-advanced').open"):
             press("#agent-advanced > summary")
 

@@ -27,7 +27,7 @@ def run(world, page, label, tap, place):
     press = lambda s: (page.locator(s).tap if tap else page.locator(s).click)()
     act = lambda what, name: press('[aria-label="%s %s"]' % (what, name))
     shot = lambda n: SHOTS and page.screenshot(path=str(SHOTS / ("hosted-%s-%s.png" % (label, n))))
-    card = lambda name: page.evaluate("n => { const e = document.querySelector('[data-agent=\"' + n + '\"], [data-host=\"' + n + '\"]'); return e && [e.dataset.state, e.innerText]; }", name)
+    card = lambda name: page.evaluate("n => { const e = document.querySelector('.agent-admin-item[data-agent=\"' + n + '\"], [data-host=\"' + n + '\"]'); return e && [e.dataset.state, e.innerText]; }", name)
     fits = lambda: page.evaluate("(() => { const c = document.querySelector('.admin-card'), w = document.documentElement; return c.scrollWidth <= c.clientWidth + 1 && w.scrollWidth <= w.clientWidth + 1; })()")
 
     def says(part, kind="success", seconds=30):
@@ -41,15 +41,21 @@ def run(world, page, label, tap, place):
     login(page, world, "carol"); page.wait_for_function("groups.length > 1 && pmLoaded"); page.wait_for_timeout(400)
     if tap:
         page.locator("#nav-toggle").tap()
-    press("#group-manage"); page.wait_for_selector("#admin-panel:not([hidden])"); press("#admin-tab-agents")
+    press("#group-manage"); page.wait_for_selector("#admin-panel:not([hidden])")
+    held = []; page.route("**/api/agents", lambda r: held.append(r)); press("#admin-tab-agents"); page.wait_for_selector("#hosted-create")
+    expect("%s: while the lists are loading, no empty form can be opened" % label, page.locator("#hosted-create").is_disabled() and page.inner_text("#hosted-why").startswith("Loading"))
+    until(lambda: page.wait_for_timeout(50) or held); page.unroute("**/api/agents"); [r.continue_() for r in held]
     page.wait_for_function("typeof agentAdminHosts !== 'undefined' && agentAdminHosts.length")
     expect("%s: no agent can be created before a computer is approved" % label, page.locator("#hosted-create").is_disabled() and card("test computer")[0] == "waiting" and "code " in card("test computer")[1], card("test computer"))
+    above = "document.getElementById('agent-hosts').getBoundingClientRect().top < document.getElementById('agent-list').getBoundingClientRect().top"
+    expect("%s: it says what to do first, and the computer is right there" % label, "First approve" in page.inner_text("#hosted-why") and "test computer" in page.inner_text("#hosted-why") and page.evaluate(above)); shot("first")
     act("Approve", "test computer"); says("may run agents now")
     for _ in range(40):
         page.wait_for_timeout(250); page.evaluate("loadAgentAdmin()")
         if page.evaluate("presetsOf(agentAdminHosts[0]).length"):
             break
     expect("%s: the computer is online, with its models" % label, card("test computer")[0] == "online" and "Gone (not installed)" in card("test computer")[1], card("test computer"))
+    expect("%s: now agents can be created, and the computers go below the list" % label, page.locator("#hosted-create").is_enabled() and not page.locator("#hosted-why").is_visible() and not page.evaluate(above))
     expect("%s: connecting by hand is under Advanced, and closed" % label, not page.locator("#agent-create").is_visible() and page.locator("#agent-advanced summary").is_visible())
 
     press("#hosted-create"); page.wait_for_selector("#hosted-form:not([hidden])")
@@ -58,7 +64,7 @@ def run(world, page, label, tap, place):
     page.select_option("#hosted-provider", "Test")
     expect("%s: the models follow the provider, a missing one cannot be chosen" % label, page.evaluate("[...document.getElementById('hosted-preset').options].map(o => [o.textContent, o.disabled])") == [["Quick", False], ["Gone (not installed)", True], ["Breaks", False]])
     press("#hosted-save"); says("The username needs", "error")
-    name = "agent-" + label; page.fill("#hosted-name", label); page.fill("#hosted-turns", "7"); press("#hosted-save"); says("Answers a day: 1 to 6", "error")
+    name = "agent-" + label; page.fill("#hosted-name", "agent-" + label); page.fill("#hosted-turns", "7"); press("#hosted-save"); says("Answers a day: 1 to 6", "error")
     page.fill("#hosted-turns", "5"); page.fill("#hosted-display", "Helper <i>" + label); page.select_option("#hosted-room", "lab"); page.fill("#hosted-about", "Look for errors."); shot("form")
     expect("%s: the form fits, and says where the room's words go" % label, fits() and "goes to Test" in page.inner_text("#hosted-form"))
     began = time.time(); press("#hosted-save"); says(name + " is running in lab"); print("   seconds from the button to running: %.0f" % (time.time() - began))
