@@ -140,7 +140,8 @@ class GitHub:
         if path.startswith("compare/"):
             base, head = path[8:].split("...")
             ahead, behind = (int(r.git("rev-list", "--count", a + ".." + b)) for a, b in ((base, head), (head, base)))
-            return {"status": "identical" if not ahead + behind else "behind" if not ahead else "ahead" if not behind else "diverged"}
+            return {"status": "identical" if not ahead + behind else "behind" if not ahead else "ahead" if not behind else "diverged",
+                    "merge_base_commit": {"sha": r.git("merge-base", base, head)}}
         if path == "commits":
             lines = r.git("log", "-n", query["per_page"], "--format=%H %cI", query["sha"], "--", query["path"]).splitlines()
             return [{"sha": l.split()[0], "commit": {"committer": {"date": l.split()[1].replace("+00:00", "Z")}}} for l in lines]

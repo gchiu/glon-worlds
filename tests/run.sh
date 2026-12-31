@@ -21,6 +21,8 @@ check sessions python3 tests/sessions.py &
 check launcher python3 tests/launcher.py &
 check roll-call python3 tests/roll_call.py &
 check documents python3 tests/documents.py &
+check reports env PORT=8686 python3 tests/reports.py rules room &
+check reports-limits env PORT=8687 python3 tests/reports.py limits &
 check invitations python3 $R/invitations.py &
 wait
 check registration python3 $R/registration_groups.py &

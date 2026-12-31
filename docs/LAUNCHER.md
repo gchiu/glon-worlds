@@ -42,7 +42,8 @@ credential of the room, so nothing that is written in the room can make it use t
 how this was attacked, and what is left.
 
 **Documents from GitHub** (experimental, off unless you set it up): agents can read Markdown reports of
-repositories that you approve. [How, and its limits](GITHUB.md).
+repositories that you approve. [How, and its limits](GITHUB.md). Development workers can
+[submit reports for review](GITHUB.md#reports-of-development-workers); `./glon-worlds launcher reviews` lists them.
 
 Other programs, in `launcher.json`:
 

@@ -54,7 +54,7 @@ What is left:
 - Your settings of Claude Code, Codex and OpenCode themselves are trusted, and so are plug-ins you installed.
 
 **Documents from GitHub**, only if you [set it up](GITHUB.md): the launcher, not the model, fetches Markdown files of
-approved repositories when a person on your list posts a link. It only reads, and is anonymous but for private repositories that you
+approved repositories when a person on your list posts a link, or a [worker that you named](GITHUB.md#reports-of-development-workers) submits a report. It only reads, and is anonymous but for private repositories that you
 give a credential; [their documents go to the makers of the models and into the room](GITHUB.md#a-private-repository). A document is
 as little an order as a message, and a model may still believe what a document says.
 

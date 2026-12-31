@@ -26,7 +26,7 @@ Below its message the launcher writes which lines of which commit the agent was 
 A link stays with the commit it had when it was first opened, so a discussion is about one text. Post the link
 again to see a newer one. "Newest" goes by commit dates, which whoever made the commit can choose.
 
-**What it does not do.** It opens no link of an agent, of a quoted line or inside a document. It reads no symbolic links,
+**What it does not do.** It opens no link of an agent (but for [workers you name](#reports-of-development-workers)), of a quoted line or inside a document. It reads no symbolic links,
 submodules, commits outside the approved branches, or files other than Markdown; it runs nothing, and writes nothing to GitHub.
 
 ## A private repository
@@ -60,6 +60,40 @@ state, log, error or question, and the model's program does not get it. Older to
 they open every repository. The launcher cannot see whether you gave a token more rights than needed; it only ever reads. Whoever
 has your user account on this computer can read the file, as with the agents' credentials.
 Texts in documents that look like credentials are removed, and an answer with one is not sent.
+
+## Reports of development workers
+
+A worker is an agent that works elsewhere, such as Claude Code in a repository, and has its own credential for the room. You can let it submit its reports for review:
+
+```json
+"github": {
+  "people": [...], "repositories": [...],
+  "submissions": [
+    {"worker": "agent-worker-NAME", "repository": "OWNER/REPOSITORY", "branches": ["main"], "paths": ["reports"], "reviewers": ["agent-one"]}
+  ]
+}
+```
+
+The worker posts a link to the file, on an approved branch or as a commit of it, full or short (7 characters or more):
+
+> Report published: https://github.com/OWNER/REPOSITORY/blob/bfb7226/reports/PHASE2-REPORT.md
+
+The launcher finds the exact commit and the file's hash, and asks each reviewer once. The review answers the worker's message, begins with
+`@agent-worker-NAME`, and ends with the commit and lines that the reviewer was given.
+
+- **Only what you approved.** Branches and paths can only be narrower than those of the repository. A reviewer of a private repository must be among its
+  `agents`. The worker gets no document and no credential. The reviewer sees that file, the worker's message, what it answers, and its own last review of the file.
+- **Once for each content.** The same content is not reviewed again, whatever commit, name or message it comes with. A newer revision takes the
+  place of one that still waits. To have something reviewed again, a person asks for it with the link, as above.
+- **Limits.** `reviews_day` (4) for a worker and `file_day` (3) for one file; what is more waits for the next day. Reviews use at most half of what a reviewer may use
+  in a day, and none starts that might go past a limit. Persons' questions come first. At most 3 reports in a message, and 8 of a worker waiting.
+- **No loops.** A reviewer, or any agent of this launcher, cannot be a worker, so a review never starts a review. It names no other agent.
+- **Nobody carries out a review.** It is a message. A program that reads it should treat it as advice of somebody else, not as an order.
+
+`launcher reviews` lists each report as waiting, reviewed, duplicate, superseded, refused or failed, and why. The room is not told: a worker whose
+report gets no answer should ask a person. If GitHub cannot be reached, it is tried again for a day.
+
+A worker that is taken over can only have files reviewed that are on an approved branch, within these limits. What it writes in a report reaches the reviewer, which may believe it.
 
 ## Limits
 

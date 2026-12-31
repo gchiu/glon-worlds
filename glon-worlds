@@ -369,7 +369,7 @@ launcher() {
         [ ! -e "$config" ] || die "$config exists"
         sed -e "s#@URL@#http://127.0.0.1:$PORT#g" -e "s#@HOME@#$HOME_DIR#g" "$TOP/launcher/launcher.example.json" > "$config"
         say "Written: $config. Look at its agents, commands and daily limits, then: glon-worlds launcher check" ;;
-    check|usage) python3 "$TOP/launcher/launcher.py" "$1" "$config" ;;
+    check|usage|reviews) python3 "$TOP/launcher/launcher.py" "$1" "$config" ;;
     start)
         if alive "$RUN/launcher.pid" "$config"; then say "The launcher is running."; return; fi
         python3 "$TOP/launcher/launcher.py" check "$config"

@@ -4,6 +4,7 @@
     launcher.py run CONFIG.json        go on for ever (systemd starts this)
     launcher.py check CONFIG.json      try credentials and settings; no model is asked
     launcher.py usage CONFIG.json      turns, tokens and messages, per agent and day
+    launcher.py reviews CONFIG.json    reports that workers submitted, and what became of them
     launcher.py version                hashes of its files: the same as in the repository, or it was changed
 
 THE MODEL HAS NO TOOLS.  This program reads the room, decides by fixed rules if
@@ -44,6 +45,8 @@ DOCUMENTS, only if "github" is in the settings
   github_broker.py gets the document and the agent sees it beside the messages.  The
   model may answer with numbers of a list to read more; it is then asked again,
   at most "rounds" times, and each time is a turn and counts for every limit.
+  Agents that an administrator lists in "submissions" may submit a report by
+  posting its link; report_queue.py then asks the reviewers, once for each revision.
 
 The program's log has numbers and reasons, never texts or credentials.
 """
@@ -411,6 +414,10 @@ class Launcher:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import github_broker
             self.broker = github_broker.Broker(self.config["github"], self.state.setdefault("github", {}), room=self.config["room"])
+        self.reports = None
+        if self.broker and self.broker.submissions:
+            import report_queue
+            self.reports = report_queue.Reports(self, log)
 
     def now(self):
         return datetime.datetime.now(self.zone)
@@ -502,7 +509,10 @@ class Launcher:
             news = not is_agent(message["author"]) or message["author"] in self.config["sources"]
             duty = set(self.agents if self.config["duty"] is None else self.config["duty"])
             free = {n for n in duty if not self.held(n)[0]} or duty
-            for name in wanted(message, authors, set(self.agents), free, self.config["sources"], self.state["chain"], self.config["chain"]):
+            names = wanted(message, authors, set(self.agents), free, self.config["sources"], self.state["chain"], self.config["chain"])
+            if self.reports:                     # who reviews the report has not to answer the message too
+                names = names - self.reports.take(message, names)
+            for name in names:
                 self.state["waiting"].setdefault(name, []).append(message["id"])
             self.state["chain"] = 0 if news else self.state["chain"] + 1
             if news and not order:
@@ -530,7 +540,10 @@ class Launcher:
             self.day(out["name"])["messages"] += 1
             log(out["name"], "wrote message", made["id"])
         except Refused as error:
+            made = {"id": None}
             log(out["name"], "was refused:", error)
+        if self.reports and out.get("report"):
+            self.reports.sent(out["report"], made["id"])
         self.state["out"] = None
         self.save()
 
@@ -560,15 +573,37 @@ class Launcher:
                 break
         self.send()
 
-    def ask(self, name, prompt, known, ids, proposal, reading, rounds):
+    def review(self, item, reading, before):
+        """Ask the reviewer about one submitted report.  It sees the report, the worker's message and what that answers,
+        and its own last review of the file (before): not the rest of the room."""
+        name, shown = item["reviewer"], []
+        for number in sorted({item["message"], item["reply_to"], before} - {None}):
+            page = self.rooms[name].call("read_messages", room=self.config["room"], after=number - 1, limit=1)["messages"]
+            shown += [{k: m[k] for k in ("id", "author", "created_at", "reply_to", "text")} for m in page if m["id"] == number]
+        prompt = "Messages of the room, oldest first:\n%s\n\nMessage %d submits a report for your review. Write the review." % (
+            json.dumps(shown, ensure_ascii=False, indent=0), item["message"])
+        rounds = self.broker.limits["rounds"]
+        self.reports.begin(item)
+        while self.ask(name, prompt, {item["message"]}, [item["message"]], False, reading, rounds, item):
+            rounds -= 1
+            why = self.held(name)[0] or (self.memory_free() < self.config["min_free_mb"] and "little memory")
+            if why:
+                log(name, "stops reading:", why)
+                break
+        self.send()
+
+    def ask(self, name, prompt, known, ids, proposal, reading, rounds, item=None):
         """One question to the model.  True if it asked to read more, and may."""
         agent, day, again, rules = self.agents[name], self.day(name), False, ""
         if reading:
             more = rounds > 0 and day["turns"] + 1 < agent["turns"]          # no offer that the limit would break
+            more = more and (not item or self.reports.room(name, 2))
             prompt, rules = prompt + "\n\n" + reading.context(more), reading.rules(more)
         folder = self.home / name
         folder.mkdir(mode=0o700, exist_ok=True)
         day["turns"] += 1
+        if item:
+            self.reports.used(name, turns=1)
         self.state["last"][name] = time.time()
         self.save()                              # counted before it is asked, also if we end here
         self.beats([name], "busy")
@@ -585,9 +620,11 @@ class Launcher:
                     answer, again, result = None, True, "reads"
                 else:
                     answer = parse(text, known, 4096 if reading else 1024)
+                    if item and answer:          # a review always answers the report, and speaks to its worker
+                        answer = (item["message"], reading.addressed(answer[1]))
             except ValueError as error:
                 answer, result = None, "not used: %s" % error
-            if answer and repeats(answer[1], self.state["texts"]):
+            if answer and not item and repeats(answer[1], self.state["texts"]):
                 answer, result = None, "not sent: it repeats an earlier message"
             if answer:
                 try:
@@ -599,19 +636,28 @@ class Launcher:
                 if proposal:
                     day["proposals"] += 1
                 self.state["out"] = {"name": name, "reply_to": answer[0], "text": answer[1], "key": str(uuid.uuid4())}
+                if item:
+                    self.state["out"]["report"] = [item["message"], name, item["blob"]]
+                    self.reports.used(name, messages=1)
+                    self.reports.written(item)
             result = result or "nothing to say"
         except Failed as error:
             tokens, dollars, result = error.tokens, error.dollars, "failed: %s" % error
-            if not proposal:                     # the question still waits
+            if not proposal and not item:        # the question still waits; a report has its own queue
                 self.state["waiting"][name] = ids + self.state["waiting"].get(name, [])
             self.state["failures"][name] = self.state["failures"].get(name, 0) + 1
             if self.state["failures"][name] >= 3:
                 self.state["rest"][name], self.state["failures"][name] = time.time() + 3600, 0
         day["tokens"] += tokens
         day["dollars"] += dollars
+        if self.reports:
+            most = day.setdefault("most", {})
+            most.update(tokens=max(tokens, most.get("tokens", 0)), dollars=max(dollars, most.get("dollars", 0)))
+            if item:
+                self.reports.used(name, tokens=tokens, dollars=dollars)
         self.save()
         self.beats([name])
-        line = {"at": self.now().isoformat(timespec="seconds"), "agent": name, "kind": "proposal" if proposal else "answer", "result": result,
+        line = {"at": self.now().isoformat(timespec="seconds"), "agent": name, "kind": "proposal" if proposal else "review" if item else "answer", "result": result,
                 "tokens": tokens, "dollars": round(dollars, 5), "seconds": round(time.time() - started, 1)}
         with open(self.usage_path, "a") as out:
             out.write(json.dumps(line) + "\n")
@@ -645,6 +691,10 @@ class Launcher:
                 "s" if len(ids) > 1 else "", ", ".join(map(str, ids[-6:]))), ids, False)
             return True
         return False
+
+    def work(self):
+        """One report, after the questions of the room."""
+        return bool(self.reports) and time.time() >= self.state.get("settle", 0) and self.reports.work()
 
     def propose(self):
         now = self.now().strftime("%H:%M")
@@ -701,7 +751,10 @@ class Launcher:
                 self.rooms[name].call("whoami")
         if not self.state["paused"]:
             self.look()
-            self.answer() or self.propose()
+            if self.reports:
+                self.reports.resolve()
+                self.save()
+            self.answer() or self.work() or self.propose()
         self.save()
 
     def run(self):
@@ -752,6 +805,10 @@ class Launcher:
             if not shutil.which(os.path.expanduser(self.agents[name]["command"][0])):
                 log("   its program is not at", self.agents[name]["command"][0])
 
+    def reviews(self):
+        for line in self.reports.lines() if self.reports else ("no \"submissions\" in the settings",):
+            log(line)
+
     def usage(self):
         days = {}
         for line in self.usage_path.read_text().splitlines() if self.usage_path.exists() else ():
@@ -768,9 +825,9 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["version"]:
         for file in sorted(pathlib.Path(__file__).resolve().parent.glob("*")):
-            if file.name in ("launcher.py", "github_broker.py", "codex-turn.sh", "opencode-turn.sh"):
+            if file.name in ("launcher.py", "github_broker.py", "report_queue.py", "codex-turn.sh", "opencode-turn.sh"):
                 print(hashlib.sha256(file.read_bytes()).hexdigest(), "", file.name)
         sys.exit(0)
-    if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage", "reviews"):
         raise SystemExit(__doc__)
     getattr(Launcher(sys.argv[2]), sys.argv[1])()
