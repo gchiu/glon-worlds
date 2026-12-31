@@ -149,6 +149,8 @@ def alone(base):
     got = read(broker(hub), WEB + "blob/main/reports/B-REPORT.md")
     parts = {c["what"]["heading"]: n for n, c in got.choices.items()}
     expect("a long file: its beginning, and its parts by heading", "## Part 6" in parts and "Introduction" in got.documents[0]["text"] and not got.documents[0]["complete"] and "WALRUS" not in everything(got), parts)
+    end = int(got.documents[0]["lines"].split("-")[1].split()[0])
+    expect("the beginning is more than a title, and the list goes on where it ends", end > 60 and min(int(c["what"]["lines"].split("-")[0]) for c in got.choices.values()) == end + 1, got.documents[0]["lines"])
     got.pick([parts["## Verdict"]])
     lines = LONG.split("\n")
     expect("a part, with the line numbers of the file", "%d The marker is WALRUS." % (lines.index("The marker is WALRUS.") + 1) in got.documents[-1]["text"], got.documents[-1])

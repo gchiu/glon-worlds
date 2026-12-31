@@ -8,11 +8,18 @@
 A private repository can be approved with a fine-grained credential of its own. The credential stays in the broker, and the lists of
 repositories, branches and paths work as before. The launcher of the repository and the one that runs are one program again.
 
-**Two things are open:**
+**Open:** OpenCode with DeepSeek. It is prepared on the development server, and waits for the hours in which the owner allows DeepSeek (from 10:00 UTC).
 
-1. **Reading a private repository on the real GitHub.** It was tested against a made-up GitHub that demands the credential. The real
-   test needs a token that only the owner of the repository can make; no other credential was used in its place.
-2. **OpenCode with DeepSeek.** It is prepared on the development server, and waits for the hours in which the owner allows DeepSeek (from 10:00 UTC).
+## The real test
+
+With the owner's fine-grained credential, the real GitHub, Claude Haiku, and a disposable room on the owner's computer:
+
+- The agent found the latest of three reports, read all 129 lines, and wrote a review with line numbers. The launcher added the full
+  commit, which is the head of the branch. Two turns, 13,192 tokens, $0.0028, 9 requests.
+- Refused with the same credential: a file and a folder beside `reports`, the root, an agent that is not named, and another private repository of the owner.
+- The credential was in no question, message, state, log or output of a test.
+
+The texts are private and are not repeated here.
 
 ## The credential
 
@@ -36,7 +43,7 @@ is read by everybody in the room, goes to the makers of the other agents' models
 So a private repository must name its `room` and its `agents`, or the launcher does not start. An agent that is not named gets
 nothing, also not what the broker still has in memory. `launcher check` says in words who gets the documents. More: `docs/GITHUB.md`.
 
-Private repositories start with the path `reports` and one agent. No private repository was made public, and none was read for this work.
+Private repositories start with the path `reports` and one agent. No private repository was made public. One was read for this test, by one agent, with its owner's approval.
 
 ## One launcher
 
@@ -52,16 +59,19 @@ of its files, so a difference is seen at once. Settings for both computers are p
 **Found on the way:** the safe script for OpenCode ignores the user's settings, so it would also have gone around a local gateway to the provider.
 The gateway's address is now given to the script in a settings file that denies all tools.
 
+**Repaired after the real test:** of a long report the agent first got only the first section, 6 of 129 lines, and judged from that. A report
+that fits into the limit for one question (24,000 bytes, as before) is now given whole, and of a longer one the first half of that.
+
 ## Tests
 
 | | |
 |---|---|
-| `tests/documents.py`: the broker attacked, and the launcher with a real server | 182 of 182, of these 73 new |
+| `tests/documents.py`: the broker attacked, and the launcher with a real server | 183 of 183, of these 74 new |
 | Protections of the credential removed on purpose, one at a time | 12 of 12 noticed |
 | `tests/isolation.py` with real models, from a built package | Claude Code 2.1.358: 15 of 15. Codex: 15 of 15. OpenCode with DeepSeek: pending |
 | `tests/launcher.py`, with `duty` | 76 of 76 |
 | Roll call and its page, acceptance, sessions, invitations, registration, storage, schema, private messages, groups, cache, page, presence, pagination, official MCP client | all pass |
-| Real GitHub, public repository, real model | a review with the exact commit |
+| Real GitHub and real model, a public and a private repository | a review with the exact commit |
 | Frozen S1 | unchanged |
 
 New attacks with a private repository:
@@ -84,7 +94,6 @@ New attacks with a private repository:
 
 ## Before a deployment
 
-1. The owner makes the token, and puts it into its file: `docs/GITHUB.md`, *A private repository*.
-2. The real test, in a disposable room:
-   `python3 tests/documents_live.py review --link https://github.com/OWNER/PRIVATE/tree/main/reports --credential FILE`
-3. A review of this branch, and a decision which agents may have the documents.
+1. The test with DeepSeek.
+2. A review of this branch, and a decision which agents may have the documents.
+3. Renew the credential before it ends: `launcher check` shows when.

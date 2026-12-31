@@ -43,7 +43,7 @@ HOST = "api.github.com"
 LIMITS = {
     "file_bytes": 262144,        # a larger file is not fetched
     "context_bytes": 24000,      # of documents in one question to a model
-    "whole_bytes": 12000,        # a longer file is given in parts
+    "whole_bytes": 24000,        # a longer file is given in parts
     "part_bytes": 8000,
     "menu_bytes": 6000,          # of the numbered list
     "picks": 3,                  # parts or files in one answer of the model
@@ -73,7 +73,7 @@ number). "latest" names the files of a folder that changed last. The commit is a
 date that the commit states. Your text has at most {words} words this time: the most important findings only."""
 MORE = """
 If you need to read before you can answer, answer instead with {{"read": [2, 5]}}: at most {picks} numbers "n" from
-"choices". You are then asked again with those texts. Only numbers work; an address cannot be opened."""
+"choices". Do so before you judge a report of which you have only the beginning. You are then asked again with those texts. Only numbers work; an address cannot be opened."""
 
 
 class Unavailable(Exception):
@@ -508,11 +508,17 @@ class Reading:
         lines, remarks = self.broker.text(file["source"]["repository"], file["entry"])
         if sum(size(line) for line in numbered(lines, 1)) <= min(self.limits["whole_bytes"], self.limits["context_bytes"] - self.used):
             return self.give(file, lines, 1, len(lines), remarks, True)
-        parts = parts_of(lines, self.limits["part_bytes"])
+        parts, begin, used = parts_of(lines, self.limits["part_bytes"]), 1, 0
+        used = sum(size(line) for line in numbered(lines[:parts[0][2]], 1))
+        while begin < len(parts):                # as many parts from the beginning as fill half of what a whole file may have
+            used += sum(size(line) for line in numbered(lines[parts[begin][1] - 1:parts[begin][2]], parts[begin][1]))
+            if used > self.limits["whole_bytes"] // 2:
+                break
+            begin += 1
         left = sum(not self.offer({**file, "lines": (first, last)}, {"part_of": file["path"], "heading": title, "lines": "%d-%d" % (first, last)})
-                   for title, first, last in parts)
-        note = ["the file is long: this is its beginning, the parts are in choices"] + (["%d parts did not fit into choices" % left] if left else [])
-        self.give(file, lines, *parts[0][1:], remarks + note, False)
+                   for title, first, last in parts[begin:])
+        note = ["the file is long: this is its beginning, the other parts are in choices"] + (["%d parts did not fit into choices" % left] if left else [])
+        self.give(file, lines, 1, parts[begin - 1][2], remarks + note, False)
 
     def pick(self, numbers):
         """The model asked to read these.  ValueError if that is not what it was offered."""
