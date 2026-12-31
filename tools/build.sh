@@ -23,7 +23,7 @@ mkdir -p "$P/bin/glon-lib" "$P/app" "$P/web" "$P/clients" "$P/launcher" "$P/depl
 strip --remove-section=.note.gnu.build-id -o "$P/bin/glon" build/bin/glon
 cp build/bin/glon-lib/*.glon "$P/bin/glon-lib/"
 # Only files that Git knows: nothing that lies about by chance gets into a package.
-for folder in app web clients launcher deploy docs licences; do git ls-files "$folder" | while read -r f; do cp "$f" "$P/$folder/"; done; done
+for folder in app web clients launcher deploy docs licences; do git ls-files "$folder" | while read -r f; do mkdir -p "$P/$(dirname "$f")"; cp "$f" "$P/$f"; done; done
 cp build/runtime/modules/web.glon build/runtime/modules/json.glon "$P/app/"
 cp glon-worlds README.md VERSION LICENSE NOTICE AUTHORS.md "$P/"
 cp build/runtime/third_party/civetweb/LICENSE.md "$P/licences/CIVETWEB.md"
