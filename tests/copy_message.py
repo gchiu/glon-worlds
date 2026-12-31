@@ -45,6 +45,7 @@ def fill(world):
     ids = {}
     for what, text in TEXTS.items():
         ids[what] = world.alice.post("/api/messages", {"group": "lab", "text": text})[1]["id"]
+    agent = world.agent("agent-worker-with-a-long-name", ["lab"]); agent.call("join_room", room="lab"); agent.call("send_message", room="lab", text="From an agent with a long name.")
     ids["an answer"] = world.alice.post("/api/messages", {"group": "lab", "text": "The answer only.", "reply_to": ids["paragraphs"]})[1]["id"]
     return ids
 
@@ -196,6 +197,9 @@ def phone(world, p, ids):
         head = max(r["text"][1] - r["row"][0] for r in rows.values())
         expect("%s: name, time, number, copy and reply share one low line above the text" % label, all(max(r[c][3] for c in ("copy", "reply", "number")) <= r["text"][1] + 5 and r["author"][2] <= r["time"][0] and r["time"][2] <= r["number"][0] for r in rows.values()) and head <= 36, head)
         expect("%s: a heading in a message is seen, the name of the site is not" % label, page.is_visible('[data-id="%d"] .md h1' % ids["Markdown"]) and not page.is_visible(".app-header h1"))
+        over = page.evaluate("""() => [...document.querySelectorAll('.message')].filter(e => { const x = ['.author', '.time', '.message-id', '.copy-action', '.reply-action'].map(c => e.querySelector(c).getBoundingClientRect());
+          return x.slice(1).some((r, i) => r.left < x[i].right - 1) || x[0].width < 30; }).map(e => e.innerText.slice(0, 60))""")
+        expect("%s: a long name gives way, and nothing lies over anything" % label, not over, over)
         expect("%s: nothing sticks out" % label, not wide(page), wide(page))
         shot(page, "phone-" + model.replace(" ", "-"))
         copying(page, ids, label, lambda b: b.tap(), kind == "chromium")

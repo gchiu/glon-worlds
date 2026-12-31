@@ -1045,7 +1045,7 @@
     }
     .message {
       display: grid;
-      grid-template-columns: fit-content(50%) auto auto minmax(0, 1fr) auto;
+      grid-template-columns: fit-content(min(50%, 100% - 13rem)) auto auto minmax(0, 1fr) auto;      /* the name gives way to the rest */
       grid-template-areas: "author time number copy reply" "text text text text text";
       gap: 0 .45rem;
       align-items: center;

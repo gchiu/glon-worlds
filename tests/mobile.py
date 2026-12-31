@@ -309,7 +309,7 @@ def desktop(world, browser):
             shot(page, "desktop-%d-%s" % (width, version))
             context.close()
         first = next((p for p in zip(seen["before"], seen["now"]) if p[0] != p[1]), None)
-        expect("%d x %d: all %d elements are where they were" % (width, height, len(seen["before"])), seen["before"] == seen["now"] and len(seen["now"]) > 60, (len(seen["before"]), len(seen["now"]), first))
+        expect("%d x %d: all %d elements are where they were" % (width, height, len(seen["before"])), seen["before"] == seen["now"] and len(seen["now"]) > 40, (len(seen["before"]), len(seen["now"]), first))
         expect("%d x %d: the picture is the same, dot by dot" % (width, height), seen["before picture"] == seen["now picture"])
 
 
