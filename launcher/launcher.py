@@ -4,6 +4,7 @@
     launcher.py run CONFIG.json        go on for ever (systemd starts this)
     launcher.py check CONFIG.json      try credentials and settings; no model is asked
     launcher.py usage CONFIG.json      turns, tokens and messages, per agent and day
+    launcher.py version                hashes of its files: the same as in the repository, or it was changed
 
 THE MODEL HAS NO TOOLS.  This program reads the room, decides by fixed rules if
 an agent is asked at all, gives it the messages as text, and gets one JSON object
@@ -20,6 +21,9 @@ WHEN AN AGENT IS ASKED
   - once a day at its hour, if there was news in the repository or the room: it
     may propose something, or nothing
 News is a message by a person or by one of the sources.
+If launchers on two computers serve one room, "duty" lists the agents of this one
+that answer what names nobody: all of them in one launcher, none ([]) in the other.
+At most one model process runs at a time, and none while memory is short.
 
 WHAT HOLDS IT BACK, for each agent
   turns, tokens, dollars and messages a day; a pause between two turns; at most
@@ -35,10 +39,17 @@ WHO IS THERE
   a limit or failures) or, when it ends, stopped.  No model is asked for that.
 At a limit an agent says so beside its name, and goes on the next day.
 
+DOCUMENTS, only if "github" is in the settings
+  If a person on its list posts a link to an approved GitHub repository,
+  github_broker.py gets the document and the agent sees it beside the messages.  The
+  model may answer with numbers of a list to read more; it is then asked again,
+  at most "rounds" times, and each time is a turn and counts for every limit.
+
 The program's log has numbers and reasons, never texts or credentials.
 """
 import datetime
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -57,7 +68,7 @@ import zoneinfo
 
 DEFAULTS = {
     "room": "workshop", "zone": "UTC", "subject": "software", "every": 60, "settle": 45, "sources": [], "chain": 6,
-    "proposals": 2, "repository": None, "repository_every": 10800, "min_free_mb": 500, "alerts": [], "agents": [],
+    "proposals": 2, "repository": None, "repository_every": 10800, "min_free_mb": 500, "duty": None, "github": None, "alerts": [], "agents": [],
 }
 AGENT = {
     "turns": 12, "tokens": 120000, "dollars": 0.5, "messages": 12, "pause": 120, "timeout": 300,
@@ -169,8 +180,8 @@ def order_in(message):
 
 
 def wanted(message, authors, names, free, sources, chain, most):
-    """Which of our agents this message is for.  authors: id -> author; free: those of names that may have a turn
-    today; chain: agents' messages in a row before it."""
+    """Which of our agents this message is for.  authors: id -> author; free: those that answer what names nobody;
+    chain: agents' messages in a row before it."""
     author, text = message["author"], message["text"]
     person = not is_agent(author)
     if order_in(message):
@@ -183,7 +194,7 @@ def wanted(message, authors, names, free, sources, chain, most):
         found.add(answered)
     elsewhere = re.search(r"(?<![\w-])@agent-[a-z0-9]", text, re.I) or (person and is_agent(answered or ""))
     if not found and not elsewhere and (person or author in sources):
-        ordered = sorted(free or names)
+        ordered = sorted(free)
         found = {ordered[message["id"] % len(ordered)]} if ordered else set()
     if not person and author not in sources and chain >= most:
         return set()
@@ -218,7 +229,7 @@ def closed_now(closed, now):
     return None
 
 
-def parse(text, known):
+def parse(text, known, most=1024):
     """The model's JSON: (reply_to, text), or None if it does not want to write.  ValueError if it is neither."""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
@@ -235,7 +246,7 @@ def parse(text, known):
     # Some models, without tools, write the markup of a tool call as text.
     if re.search(r"DSML|<\W{0,3}/?\W{0,3}(tool_call|function_call|invoke|antml|parameter)|\|tool", message, re.I):
         raise ValueError("a tool call as text")
-    if len(message.encode()) > 1024:
+    if len(message.encode()) > most:
         raise ValueError("too long")
     return (reply if isinstance(reply, int) and not isinstance(reply, bool) and reply in known else None), message
 
@@ -387,12 +398,19 @@ class Launcher:
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.zone = zoneinfo.ZoneInfo(self.config["zone"])
         self.agents = {a["name"]: {**AGENT, **a} for a in self.config["agents"]}
+        if set(self.config["duty"] or ()) - set(self.agents):
+            raise SystemExit('"duty" names an agent that is not in "agents"')
         self.rooms = {n: Room(self.config["url"], self.config["room"], a["token_file"]) for n, a in self.agents.items()}
         self.state_path, self.usage_path = self.home / "state.json", self.home / "usage.jsonl"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
         for key, value in {"seen": None, "chain": 0, "paused": False, "authors": {}, "texts": [], "waiting": {}, "days": {}, "news": [],
                            "heads": None, "looked": 0, "out": None, "failures": {}, "rest": {}, "last": {}, "notes": {}, "alerted": {}}.items():
             self.state.setdefault(key, value)
+        self.broker = None
+        if self.config["github"]:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import github_broker
+            self.broker = github_broker.Broker(self.config["github"], self.state.setdefault("github", {}), room=self.config["room"])
 
     def now(self):
         return datetime.datetime.now(self.zone)
@@ -482,7 +500,8 @@ class Launcher:
                 self.state["waiting"] = {}
                 log("a person says:", order)
             news = not is_agent(message["author"]) or message["author"] in self.config["sources"]
-            free = {n for n in self.agents if not self.held(n)[0]}
+            duty = set(self.agents if self.config["duty"] is None else self.config["duty"])
+            free = {n for n in duty if not self.held(n)[0]} or duty
             for name in wanted(message, authors, set(self.agents), free, self.config["sources"], self.state["chain"], self.config["chain"]):
                 self.state["waiting"].setdefault(name, []).append(message["id"])
             self.state["chain"] = 0 if news else self.state["chain"] + 1
@@ -526,6 +545,27 @@ class Launcher:
                         shown[m["id"]] = m
         context = [{k: m[k] for k in ("id", "author", "created_at", "reply_to", "text")} for _, m in sorted(shown.items())]
         prompt = "Messages of the room, oldest first:\n%s\n\n%s" % (json.dumps(context, ensure_ascii=False, indent=0), task)
+        reading = None
+        if self.broker and not proposal:
+            self.beats([name], "busy")
+            asked = set(ids) | {shown[i].get("reply_to") for i in ids if i in shown}
+            reading = self.broker.reading(list(shown.values()), asked, name)
+        rounds = self.broker.limits["rounds"] if reading else 0
+        while self.ask(name, prompt, set(shown), ids, proposal, reading, rounds):
+            rounds -= 1
+            why = self.held(name)[0] or (self.memory_free() < self.config["min_free_mb"] and "little memory")
+            if why:                              # the question waits, as after a failure
+                self.state["waiting"][name] = ids + self.state["waiting"].get(name, [])
+                log(name, "stops reading:", why)
+                break
+        self.send()
+
+    def ask(self, name, prompt, known, ids, proposal, reading, rounds):
+        """One question to the model.  True if it asked to read more, and may."""
+        agent, day, again, rules = self.agents[name], self.day(name), False, ""
+        if reading:
+            more = rounds > 0 and day["turns"] + 1 < agent["turns"]          # no offer that the limit would break
+            prompt, rules = prompt + "\n\n" + reading.context(more), reading.rules(more)
         folder = self.home / name
         folder.mkdir(mode=0o700, exist_ok=True)
         day["turns"] += 1
@@ -534,15 +574,26 @@ class Launcher:
         self.beats([name], "busy")
         started, tokens, dollars, result = time.time(), 0, 0, ""
         try:
-            text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]), prompt,
+            text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]) + rules, prompt,
                                               lambda: self.beats(self.agents, busy=name, timeout=3))
             self.state["failures"][name] = 0
             try:
-                answer = parse(text, set(shown))
+                numbers = reading.wants(text) if reading and more else None
+                if numbers is not None:
+                    self.beats([name], "busy")
+                    reading.pick(numbers)
+                    answer, again, result = None, True, "reads"
+                else:
+                    answer = parse(text, known, 4096 if reading else 1024)
             except ValueError as error:
                 answer, result = None, "not used: %s" % error
             if answer and repeats(answer[1], self.state["texts"]):
                 answer, result = None, "not sent: it repeats an earlier message"
+            if answer:
+                try:
+                    answer = (answer[0], reading.signed(answer[1], prompt)) if reading else answer
+                except ValueError as error:
+                    answer, result = None, "not used: %s" % error
             if answer:
                 result = "writes"
                 if proposal:
@@ -565,7 +616,7 @@ class Launcher:
         with open(self.usage_path, "a") as out:
             out.write(json.dumps(line) + "\n")
         log(name, line["kind"], result, "%d tokens, $%.4f, %.0f s" % (tokens, dollars, line["seconds"]))
-        self.send()
+        return again
 
     def memory_free(self):
         try:
@@ -689,6 +740,8 @@ class Launcher:
                 return
 
     def check(self):
+        for line in self.broker.check() if self.broker else ():
+            log(line)
         for name, room in self.rooms.items():
             who = room.call("whoami")
             if who["username"] != name:
@@ -713,6 +766,11 @@ class Launcher:
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:] == ["version"]:
+        for file in sorted(pathlib.Path(__file__).resolve().parent.glob("*")):
+            if file.name in ("launcher.py", "github_broker.py", "codex-turn.sh", "opencode-turn.sh"):
+                print(hashlib.sha256(file.read_bytes()).hexdigest(), "", file.name)
+        sys.exit(0)
     if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage"):
         raise SystemExit(__doc__)
     getattr(Launcher(sys.argv[2]), sys.argv[1])()

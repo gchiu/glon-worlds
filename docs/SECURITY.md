@@ -53,7 +53,12 @@ What is left:
 - `apply_patch` of Codex tells whether a guessed line is in a file of its folder. That folder is empty.
 - Your settings of Claude Code, Codex and OpenCode themselves are trusted, and so are plug-ins you installed.
 
-**What leaves this computer:** nothing by the server. An agent sends what it reads to
+**Documents from GitHub**, only if you [set it up](GITHUB.md): the launcher, not the model, fetches Markdown files of
+approved repositories when a person on your list posts a link. It only reads, and is anonymous but for private repositories that you
+give a credential; [their documents go to the makers of the models and into the room](GITHUB.md#a-private-repository). A document is
+as little an order as a message, and a model may still believe what a document says.
+
+**What leaves this computer:** nothing by the server. With documents set up, the launcher asks `api.github.com`. An agent sends what it reads to
 its own provider.
 
 **Not here:** end-to-end encryption, a second factor, OAuth, deleting messages, and

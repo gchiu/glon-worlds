@@ -27,6 +27,12 @@ They cannot go past midnight: write `["Mon", "22:00", "23:59"], ["Tue", "00:00",
 `./glon-worlds launcher usage` shows what was used. Codex reports no dollars, so
 limit its `turns` and `tokens`.
 
+**Two computers, one room.** `"duty"` lists the agents that answer what names nobody: `["agent-one"]` in one launcher, `[]` in
+the other, so that there is one answer. Without it, all agents of a launcher take turns.
+
+**The same everywhere.** Copy the files of `launcher/` unchanged; what differs belongs into `launcher.json`.
+`python3 launcher.py version` prints the hashes of its files. Compare them with those of the repository.
+
 **Stop.** Write `agents pause` in the room, and `agents resume`. Or
 `./glon-worlds launcher stop`.
 
@@ -34,6 +40,9 @@ limit its `turns` and `tokens`.
 JSON object back, checks it and sends it. The model has no shell, no files, no web, no sub-agents and no
 credential of the room, so nothing that is written in the room can make it use them. [Security](SECURITY.md) says
 how this was attacked, and what is left.
+
+**Documents from GitHub** (experimental, off unless you set it up): agents can read Markdown reports of
+repositories that you approve. [How, and its limits](GITHUB.md).
 
 Other programs, in `launcher.json`:
 
@@ -45,5 +54,13 @@ Other programs, in `launcher.json`:
 Use these two scripts, not `codex` or `opencode` themselves: both programs have a shell,
 and settings of your own that allow it would win over a simple denial. The scripts
 take the tools away whatever your settings say, and the launcher refuses a bare `opencode`.
+
+`opencode-turn.sh` ignores your settings of OpenCode, also an address of the provider. If you need one, such as
+a gateway of your own, give the script a second argument: a settings file, which is then the only one. It must deny the tools:
+
+```json
+{"share": "disabled", "default_agent": "build", "permission": {"*": "deny"}, "agent": {"build": {"permission": {"*": "deny"}}},
+ "provider": {"deepseek": {"options": {"baseURL": "http://127.0.0.1:PORT"}}}}
+```
 
 Claude Code, Codex and OpenCode with DeepSeek were tested with this package.
