@@ -34,6 +34,7 @@ wait
 if have mcp; then check official-client python3 tests/official_client.py; else echo "skipped  official_client.py: no Python package mcp"; fi
 if command -v node > /dev/null; then check pagination node $R/ui_pagination.js; else echo "skipped  ui_pagination.js: no Node"; fi
 if have playwright; then
+    check agents-page python3 tests/agents_page.py &
     check presence python3 tests/presence.py &
     check roll-call-page python3 tests/roll_call_page.py &
     wait

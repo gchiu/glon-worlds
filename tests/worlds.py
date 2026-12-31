@@ -36,7 +36,7 @@ class World:
         self.base = pathlib.Path(tempfile.mkdtemp(prefix="glon-mcp-"))
         self.io = self.base / "io"
         (self.io / "web").mkdir(parents=True)
-        for name in ("index.html", "app.css", "app-admin.js"):
+        for name in ("index.html", "app.css", "app-admin.js", "app-agents.js"):
             shutil.copyfile(ROOT / "web" / name, self.io / "web" / name)
         self.app = self.base / "server.glon"
         self.app.write_text((WORLDS / "server.glon").read_text().replace("gw/port: 8443", "gw/port: %d" % port))

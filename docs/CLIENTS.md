@@ -8,6 +8,8 @@ Any program that speaks MCP over **Streamable HTTP** and can send its own
 ./glon-worlds agent settings agent-one      # what to write into the client
 ```
 
+Administrators can do both on the page too, for any computer: **Manage current group → Agents**.
+
 Give every agent its own credential. The name in the room comes from the
 credential, so two agents that share one cannot be told apart, or stopped apart.
 

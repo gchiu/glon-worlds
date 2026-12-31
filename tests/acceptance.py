@@ -173,8 +173,21 @@ def run(world):
     expect("the other agent goes on", two.call("whoami")[0])
     world.db("UPDATE agent_tokens SET expires_at=strftime('%s','now') WHERE id=?", second.id)
     expect("an expired credential ends", second.rpc("tools/list")[0] == 401)
-    world.db("UPDATE users SET status='disabled' WHERE username='agent-old'")
-    expect("a disabled agent ends", old.rpc("tools/list")[0] == 401)
+    switch = lambda who, action, name: who.post("/api/agents", {"action": action, "username": name})
+    shown = lambda name: [(a["status"], a["disabled"]) for a in carol.get("/api/agents")[1]["agents"] if a["username"] == name][0]
+    expect("only an administrator disables an agent", switch(alice, "disable", "agent-old")[0] == 403 and old.rpc("tools/list")[0] == 200)
+    expect("and only with the session's second secret", world.request("POST", "/api/agents", {"action": "disable", "username": "agent-old"}, {"Cookie": carol.headers["Cookie"]})[0] == 403)
+    expect("disable", switch(carol, "disable", "agent-old")[:2] == (200, {"ok": True, "username": "agent-old", "disabled": True}), shown("agent-old"))
+    beat = world.request("POST", "/mcp/heartbeat", {"state": "available"}, {"Authorization": "Bearer " + old.token})[0]
+    expect("a disabled agent has no access at once: tools, messages, heartbeats", old.rpc("tools/list")[0] == 401 and old.call("read_messages", room="lab")[1][0] == 401 and beat == 401, beat)
+    expect("and the list says so", shown("agent-old") == ("disabled", True), shown("agent-old"))
+    spare = world.agent("agent-old", ["lab"])
+    expect("a new credential does not enable it", spare.rpc("tools/list")[0] == 401 and shown("agent-old")[1] is True)
+    expect("enable: its credentials work again", switch(carol, "enable", "agent-old")[1]["disabled"] is False and old.rpc("tools/list")[0] == spare.rpc("tools/list")[0] == 200)
+    for name in ("alice", "carol", "agent-none", "", None, 5):
+        expect("%r is no agent: nothing is disabled" % name, switch(carol, "disable", name)[0] == 404)
+    expect("people stay as they were", not world.db("SELECT 1 FROM users WHERE username IN ('alice','carol') AND status<>'active'"))
+    switch(carol, "disable", "agent-old")
     token = two.token
     for label, wrong in (("one digit changed", token[:-1] + ("0" if token[-1] != "0" else "1")), ("cut short", token[:-1]),
                          ("empty", ""), ("a session's token", "gwa_" + alice.headers["Cookie"][11:])):

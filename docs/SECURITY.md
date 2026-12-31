@@ -23,6 +23,10 @@ by you. An agent's credential opens the MCP address and nothing else.
 ./glon-worlds agent revoke agent-one      # so does everything; its messages stay
 ```
 
+On the page, administrators find the same under **Manage current group → Agents**: create an agent or a worker, choose its rooms, permissions and
+end, renew, revoke, and **disable**, which refuses the agent's next request and can be undone. A new credential is shown once and kept only until
+the management is closed. The settings that the page makes for Claude Code, Codex and OpenCode never contain it: they read it from a file that only you can read.
+
 **Rooms** are closed: whoever is not a member cannot read, write or see them. An
 administrator can add people to any room, also themselves, and reads it then as a
 member whom the others see. Private conversations between two people stay closed

@@ -15,6 +15,9 @@
 ;;   POST /api/agents   {"action":"create","username":"agent-x","rooms":["general"],
 ;;                       "scopes":["read","join","send"],"days":30}
 ;;                      {"action":"revoke","id":N}
+;;                      {"action":"disable","username":"agent-x"}, or "enable": all its
+;;                      credentials stop at once, or work again if they have not ended
+;;   GET  /app-agents.js  the administrators' part of the page for this
 ;;
 ;; WHO AN AGENT IS.  An ordinary row in users, role 'user', without a password,
 ;; so nobody can log in as it.  Its name starts with "agent-", so that people
@@ -471,8 +474,9 @@ mcp/admin: func [request urow] [
     either gw/admin? urow [
         either str-eq http/method request "GET" [
             mcp/sql
-                s/+ "SELECT json_object('agents',(SELECT json_group_array(json_object('id',id,'username',username,'display_name',display_name,'label',label,'scopes',json(scopes),'rooms',json(rooms),'status',CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=strftime('%s','now') THEN 'expired' WHEN status<>'active' THEN 'disabled' ELSE 'active' END,'created_at',created_at,'expires_at',expires_at,'last_used_at',last_used_at))"
-                " FROM (SELECT t.*,u.username,u.display_name,u.status FROM agent_tokens t JOIN users u ON u.id=t.user_id ORDER BY t.id DESC LIMIT 100)))"
+                s/+ "SELECT json_object('agents',(SELECT json_group_array(json_object('id',id,'username',username,'display_name',display_name,'label',label,'scopes',json(scopes),'rooms',json(rooms),'status',CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=strftime('%s','now') THEN 'expired' WHEN status<>'active' THEN 'disabled' ELSE 'active' END,'created_at',created_at,'expires_at',expires_at,'last_used_at',last_used_at,'disabled',json(CASE WHEN status='active' THEN 'false' ELSE 'true' END)))"
+                ;; Every agent's newest and all that still work come first, so that 100 old ones hide none.
+                " FROM (SELECT * FROM (SELECT t.*,u.username,u.display_name,u.status FROM agent_tokens t JOIN users u ON u.id=t.user_id ORDER BY (t.revoked_at IS NULL AND t.expires_at>strftime('%s','now')+0) OR t.id=(SELECT MAX(id) FROM agent_tokens WHERE user_id=t.user_id) DESC,t.id DESC LIMIT 100) ORDER BY id DESC)))"
                 reduce [] func [r] [ gw/ok-json request 200 block-at r 0 ] :failed
         ] [
             obj: judge [ json/decode http/body request ]
@@ -486,7 +490,16 @@ mcp/admin: func [request urow] [
                     func [r] [
                         either = r none [ gw/error request 404 "no such credential, or already revoked" ] [ gw/ok-json request 200 block-at r 0 ]
                     ] :failed
-            ] [ gw/error request 400 "invalid action" ] ]
+            ] [
+            either either str-eq action "disable" [ 1 ] [ str-eq action "enable" ] [
+                name: mcp/get obj "username"
+                ;; Only agents: a person's account is not touched here.  mcp/auth looks at the status at each request.
+                mcp/sql "UPDATE users SET status=CASE ?1 WHEN 'enable' THEN 'active' ELSE 'disabled' END WHERE username=?2 AND id IN (SELECT user_id FROM agents) RETURNING json_object('ok',json('true'),'username',username,'disabled',json(CASE WHEN status='active' THEN 'false' ELSE 'true' END))"
+                    reduce [ action either json/string? name [ name ] [ "" ] ]
+                    func [r] [
+                        either = r none [ gw/error request 404 "no such agent" ] [ gw/ok-json request 200 block-at r 0 ]
+                    ] :failed
+            ] [ gw/error request 400 "invalid action" ] ] ]
         ]
     ] [ gw/error request 403 "administrator required" ]
 ]
@@ -667,7 +680,10 @@ set 'handle func [request] [
     either str-eq path "/api/agents" [
         ;; 12 and 13 are the server's actions for an administrator's POST and GET.
         gw/auth-check request either str-eq http/method request "POST" [ 12 ] [ 13 ]
-    ] [ mcp/pages request ] ]
+    ] [
+    either either str-eq path "/app-agents.js" [ str-eq http/method request "GET" ] [ 0 ] [
+        gw/serve-css request "web/app-agents.js" "text/javascript; charset=utf-8" 65536
+    ] [ mcp/pages request ] ] ]
 ]
 ;; The host works between two files, so by now the server has opened its database
 ;; and asked to listen.  Make the tables, and ask again with the handler above;

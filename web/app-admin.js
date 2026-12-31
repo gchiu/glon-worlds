@@ -172,7 +172,8 @@ membersPager = m11bPager(document.getElementById("members-section"),
     ["groups", "Groups"],
     ["members", "Members"],
     ["users", "Users"],
-    ["invites", "Invitations"]
+    ["invites", "Invitations"],
+    ["agents", "Agents"]
   ];
   const buttons = {};
   const sections = {};
@@ -282,6 +283,25 @@ function setAdminTab(name) {
     adminTabState.sections[key].hidden = key !== active;
   }
   if (active === "groups") renderAdminGroups();
+  if (active === "agents") openAgentAdmin();
+}
+
+/* The agents' part is a file of its own (this one has nearly the size that the
+ * server can send).  Only administrators who open its tab load it. */
+let agentAdminAsset = null;
+function openAgentAdmin() {
+  if (typeof showAgentAdmin === "function") { showAgentAdmin(); return; }
+  if (agentAdminAsset) return;
+  agentAdminAsset = document.createElement("script");
+  agentAdminAsset.src = "/app-agents.js";
+  agentAdminAsset.addEventListener("load", function () { showAgentAdmin(); });
+  agentAdminAsset.addEventListener("error", function () {
+    agentAdminAsset.remove();
+    agentAdminAsset = null;
+    adminHintEl.hidden = false;
+    adminHintEl.textContent = "The agents' section was not loaded. Choose the tab again.";
+  });
+  document.head.append(agentAdminAsset);
 }
 
 function renderAdminGroups() {
