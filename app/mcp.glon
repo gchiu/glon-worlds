@@ -17,7 +17,10 @@
 ;;                      {"action":"revoke","id":N}
 ;;                      {"action":"disable","username":"agent-x"}, or "enable": all its
 ;;                      credentials stop at once, or work again if they have not ended
+;;                      {"action":"approve-host","id":N}, {"action":"remove-host","id":N}
+;;                      {"action":"host","username":"agent-x",...}, {"action":"remove","username":"agent-x"}
 ;;   GET  /app-agents.js  the administrators' part of the page for this
+;;   POST /api/host/...  computers that run agents (host.py): see COMPUTERS below
 ;;
 ;; WHO AN AGENT IS.  An ordinary row in users, role 'user', without a password,
 ;; so nobody can log in as it.  Its name starts with "agent-", so that people
@@ -476,7 +479,10 @@ mcp/admin: func [request urow] [
             mcp/sql
                 s/+ "SELECT json_object('agents',(SELECT json_group_array(json_object('id',id,'username',username,'display_name',display_name,'label',label,'scopes',json(scopes),'rooms',json(rooms),'status',CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=strftime('%s','now') THEN 'expired' WHEN status<>'active' THEN 'disabled' ELSE 'active' END,'created_at',created_at,'expires_at',expires_at,'last_used_at',last_used_at,'disabled',json(CASE WHEN status='active' THEN 'false' ELSE 'true' END)))"
                 ;; Every agent's newest and all that still work come first, so that 100 old ones hide none.
-                " FROM (SELECT * FROM (SELECT t.*,u.username,u.display_name,u.status FROM agent_tokens t JOIN users u ON u.id=t.user_id ORDER BY (t.revoked_at IS NULL AND t.expires_at>strftime('%s','now')+0) OR t.id=(SELECT MAX(id) FROM agent_tokens WHERE user_id=t.user_id) DESC,t.id DESC LIMIT 100) ORDER BY id DESC)))"
+                s/+ " FROM (SELECT * FROM (SELECT t.*,u.username,u.display_name,u.status FROM agent_tokens t JOIN users u ON u.id=t.user_id ORDER BY (t.revoked_at IS NULL AND t.expires_at>strftime('%s','now')+0) OR t.id=(SELECT MAX(id) FROM agent_tokens WHERE user_id=t.user_id) DESC,t.id DESC LIMIT 100) ORDER BY id DESC)),"
+                s/+ "'hosts',(SELECT json_group_array(json_object('id',h.id,'name',h.name,'approved',json(CASE WHEN approved_at IS NULL THEN 'false' ELSE 'true' END),'asked_by',(SELECT username FROM users WHERE id=h.asked_by),'code',substr(token_hash,1,8),'seen',strftime('%s','now')-seen_at,'presets',json(presets))) FROM agent_hosts h WHERE revoked_at IS NULL),"
+                s/+ "'hosted',(SELECT json_group_array(json_object('username',h.username,'display_name',h.display_name,'host',h.host_id,'preset',preset,'room',room,'about',about,'turns',turns,'duty',duty,'state',h.state,'why',why,'reported',strftime('%s','now')-reported_at,'disabled',json(CASE WHEN u.status IS NULL OR u.status='active' THEN 'false' ELSE 'true' END),"
+                "'now',p.state,'beat',strftime('%s','now')-p.at,'note',COALESCE(n.note,''))) FROM agent_hosted h LEFT JOIN users u ON u.username=h.username LEFT JOIN agent_presence p ON p.user_id=u.id LEFT JOIN agent_notes n ON n.user_id=u.id WHERE h.removed_at IS NULL))"
                 reduce [] func [r] [ gw/ok-json request 200 block-at r 0 ] :failed
         ] [
             obj: judge [ json/decode http/body request ]
@@ -499,7 +505,17 @@ mcp/admin: func [request urow] [
                     func [r] [
                         either = r none [ gw/error request 404 "no such agent" ] [ gw/ok-json request 200 block-at r 0 ]
                     ] :failed
-            ] [ gw/error request 400 "invalid action" ] ] ]
+            ] [
+            either str-eq action "host" [ mcp/host-agent request urow :failed ] [
+            ;; "approve-host" and "remove-host" take an id, "remove" a username.  Triggers do what follows from it.
+            sql: either str-eq action "approve-host" [ "UPDATE agent_hosts SET approved_at=strftime('%s','now'),approved_by=?1 WHERE id=json_extract(?2,'$.id') AND approved_at IS NULL AND revoked_at IS NULL RETURNING json_object('ok',json('true'),'id',id)" ] [
+            either str-eq action "remove-host" [ "UPDATE agent_hosts SET revoked_at=strftime('%s','now') WHERE ?1 AND id=json_extract(?2,'$.id') AND revoked_at IS NULL RETURNING json_object('ok',json('true'),'id',id)" ] [
+            either str-eq action "remove" [ "UPDATE agent_hosted SET removed_at=strftime('%s','now'),state='',why='' WHERE ?1 AND username=json_extract(?2,'$.username') AND removed_at IS NULL RETURNING json_object('ok',json('true'),'username',username)" ] [ none ] ] ]
+            either = sql none [ gw/error request 400 "invalid action" ] [
+                mcp/sql sql reduce [ block-at urow 0 http/body request ]
+                    func [r] [ either = r none [ gw/error request 404 "there is no such computer or agent, or this was done already" ] [ gw/ok-json request 200 block-at r 0 ] ]
+                    :failed
+            ] ] ] ] ]
         ]
     ] [ gw/error request 403 "administrator required" ]
 ]
@@ -546,6 +562,86 @@ mcp/create: func [request urow obj failed] [
                 ] ] ]
             ] :failed
     ] ] ]
+]
+
+;; ---- COMPUTERS that run agents (launcher/host.py) ---------------------------
+;; An administrator chooses on the page: a computer, one of ITS presets, a room.  The
+;; computer looks here every few seconds, and starts what was chosen.
+;;
+;; WHAT GOES TO A COMPUTER is the name of a preset, a room, a number of turns and
+;; a text for the model.  The commands are in the computer's own file: nothing here can
+;; name a program, a path or an option.
+;; NO SECRET IS SENT.  A computer makes its own token (gwh_...) and those of its agents
+;; (gwa_...), and gives only their SHA-256.  So the page and this server never have them.
+;;
+;;   POST /api/host/ask    with the credential of an agent that runs there:
+;;                         {"name":"laptop","hash":"..."}   an administrator then says yes
+;;   POST /api/host/sync   with the computer's token: {"presets":[...],"agents":[{"name","state","why"}]}
+;;                         gives the agents that it shall have.  presets may be left out if they did not change.
+;;   POST /api/host/enrol  {"agent":"agent-x","hash":"..."}   the credential of an agent, 30 days: only for an agent
+;;                         that an administrator gave to this computer, and not after its credential was revoked
+;; The bodies are read by SQLite.
+mcp/host-problem: s/+ "SELECT CASE WHEN json_type(?1,'$.username') IS NOT 'text' OR json_extract(?1,'$.username') NOT GLOB 'agent-[a-z0-9]*' OR substr(json_extract(?1,'$.username'),7) GLOB '*[^a-z0-9-]*' OR length(json_extract(?1,'$.username'))>32 THEN 'username must be agent- and then a-z, 0-9 or -, at most 32 together'"
+    s/+ " WHEN json_type(?1,'$.display_name') IS NOT 'text' OR length(json_extract(?1,'$.display_name')) NOT BETWEEN 1 AND 64 OR json_type(?1,'$.about') IS NOT 'text' OR length(CAST(json_extract(?1,'$.about') AS BLOB))>600 THEN 'display_name needs 1 to 64 characters, and about at most 600 bytes'"
+    s/+ " WHEN json_type(?1,'$.turns') IS NOT 'integer' OR json_extract(?1,'$.turns') NOT BETWEEN 1 AND 200 OR json_type(?1,'$.duty') NOT IN ('true','false') OR json_type(?1,'$.duty') IS NULL THEN 'turns must be 1 to 200, and duty true or false'"
+    s/+ " WHEN NOT EXISTS(SELECT 1 FROM agent_hosts h,json_each(h.presets) p WHERE h.id=json_extract(?1,'$.host') AND approved_at IS NOT NULL AND revoked_at IS NULL AND json_extract(p.value,'$.id')=json_extract(?1,'$.preset') AND json_extract(p.value,'$.ready')) THEN 'this computer does not offer this model now'"
+    s/+ " WHEN NOT EXISTS(SELECT 1 FROM groups WHERE slug=json_extract(?1,'$.room') AND archived_at IS NULL AND slug NOT LIKE '@pm-%') THEN 'there is no such room, or it is archived'"
+    s/+ " WHEN (SELECT COUNT(*) FROM agent_hosted WHERE host_id=json_extract(?1,'$.host') AND removed_at IS NULL AND username<>json_extract(?1,'$.username'))>=8 THEN 'this computer has 8 agents already'"
+    s/+ " WHEN json_type(?1,'$.change') IS 'true' THEN CASE WHEN EXISTS(SELECT 1 FROM agent_hosted WHERE username=json_extract(?1,'$.username') AND removed_at IS NULL) THEN '' ELSE 'there is no such agent on a computer' END"
+    " WHEN EXISTS(SELECT 1 FROM users u WHERE u.username=json_extract(?1,'$.username') AND NOT EXISTS(SELECT 1 FROM agent_hosted WHERE username=u.username AND removed_at IS NOT NULL)) OR EXISTS(SELECT 1 FROM agent_hosted WHERE username=json_extract(?1,'$.username') AND removed_at IS NULL) THEN 'this username exists already' ELSE '' END"
+mcp/host-agent: func [request urow failed] [
+    body: http/body request
+    mcp/sql mcp/host-problem reduce [ body ]
+        func [r] [
+            either < 0 s/length block-at r 0 [ gw/error request 400 block-at r 0 ] [
+                mcp/sql "INSERT INTO agent_host_it SELECT json_extract(?1,'$.username'),json_extract(?1,'$.display_name'),json_extract(?1,'$.host'),json_extract(?1,'$.preset'),json_extract(?1,'$.room'),json_extract(?1,'$.about'),json_extract(?1,'$.turns'),json_extract(?1,'$.duty'),?2"
+                    reduce [ body block-at urow 0 ]
+                    func [x] [ gw/ok-json request 201 mcp/q "{'ok':true}" ] :failed
+            ]
+        ] :failed
+]
+mcp/host: func [request] [
+    h: http/header request "Authorization"
+    path: http/path request
+    ask: str-eq path "/api/host/ask"
+    ;; No browser has business here.
+    either = 0 either str-eq http/method request "POST" [ either = none http/header request "Origin" [ either = h none [ 0 ] [ either = s/length h 75 [ wp/ci-prefix? h either ask [ "Bearer gwa_" ] [ "Bearer gwh_" ] ] [ 0 ] ] ] [ 0 ] ] [ 0 ] [ mcp/deny request ] [
+        body: http/body request
+        wrong: func [e] [ gw/error request 400 "the request was not understood" ]
+        sec/sha256 s/span h 7 75 func [bytes] [
+            token: sec/hex bytes
+            either ask [
+                ;; At most one open question of an agent, and 5 together.
+                mcp/sql s/+ "INSERT INTO agent_hosts(name,token_hash,asked_by,asked_at,seen_at) SELECT json_extract(?1,'$.name'),json_extract(?1,'$.hash'),t.user_id,strftime('%s','now'),strftime('%s','now') FROM agent_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=?2 AND t.revoked_at IS NULL AND t.expires_at>strftime('%s','now')+0 AND u.status='active' AND instr(t.scopes,'send')"
+                    s/+ " AND json_type(?1,'$.name')='text' AND length(json_extract(?1,'$.name')) BETWEEN 1 AND 32 AND json_extract(?1,'$.name') NOT GLOB '*[^a-zA-Z0-9 _.-]*' AND length(json_extract(?1,'$.hash'))=64 AND json_extract(?1,'$.hash') NOT GLOB '*[^0-9a-f]*'"
+                    " AND (SELECT COUNT(*) FROM agent_hosts WHERE approved_at IS NULL AND revoked_at IS NULL AND asked_by<>t.user_id)<5 ON CONFLICT(token_hash) DO UPDATE SET seen_at=excluded.seen_at RETURNING json_object('ok',json('true'),'code',substr(token_hash,1,8))"
+                    reduce [ body token ]
+                    func [r] [ either = r none [ gw/error request 403 "this computer may not ask" ] [ gw/ok-json request 200 block-at r 0 ] ] :wrong
+            ] [
+            either str-eq path "/api/host/enrol" [
+                mcp/sql "INSERT INTO agent_enrol(token_hash,username,hash) VALUES(?1,json_extract(?2,'$.agent'),json_extract(?2,'$.hash'))" reduce [ token body ]
+                    func [x] [
+                        mcp/sql "SELECT json_object('ok',json('true'),'expires_at',expires_at) FROM agent_tokens WHERE token_hash=json_extract(?1,'$.hash') AND revoked_at IS NULL AND user_id=(SELECT id FROM users WHERE username=json_extract(?1,'$.agent'))" reduce [ body ]
+                            func [r] [ either = r none [ gw/error request 403 "this agent does not belong to this computer" ] [ gw/ok-json request 200 block-at r 0 ] ] :wrong
+                    ] :wrong
+            ] [
+            either str-eq path "/api/host/sync" [
+                mcp/sql "UPDATE agent_hosts SET seen_at=strftime('%s','now'),presets=CASE WHEN json_type(?2,'$.presets')='array' THEN json_extract(?2,'$.presets') ELSE presets END WHERE token_hash=?1 AND revoked_at IS NULL RETURNING id,approved_at IS NOT NULL" reduce [ token body ]
+                    func [r] [
+                        either = r none [ mcp/deny request ] [
+                        either = 0 block-at r 1 [ gw/ok-json request 200 mcp/q "{'approved':false,'agents':[]}" ] [
+                            id: block-at r 0
+                            mcp/sql "UPDATE agent_hosted SET state=substr(json_extract(j.value,'$.state'),1,20),why=substr(COALESCE(json_extract(j.value,'$.why'),''),1,160),reported_at=strftime('%s','now') FROM json_each(?2,'$.agents') j WHERE host_id=?1 AND removed_at IS NULL AND username=json_extract(j.value,'$.name') AND json_type(j.value,'$.state')='text'" reduce [ id body ]
+                                func [x] [
+                                    mcp/sql s/+ "SELECT json_object('approved',json('true'),'agents',(SELECT json_group_array(json_object('name',h.username,'preset',preset,'room',room,'about',about,'turns',turns,'duty',json(CASE WHEN duty THEN 'true' ELSE 'false' END),'run',json(CASE WHEN u.status IS NULL OR u.status='active' THEN 'true' ELSE 'false' END),"
+                                        "'credential',CASE WHEN t.id IS NULL THEN '' WHEN t.revoked_at IS NOT NULL THEN 'revoked' ELSE t.token_hash END,'ends',t.expires_at)) FROM agent_hosted h LEFT JOIN users u ON u.username=h.username LEFT JOIN agent_tokens t ON t.id=(SELECT MAX(id) FROM agent_tokens WHERE user_id=u.id AND id>h.first_token) WHERE host_id=?1 AND removed_at IS NULL))"
+                                        reduce [ id ] func [r] [ gw/ok-json request 200 block-at r 0 ] :wrong
+                                ] :wrong
+                        ] ]
+                    ] :wrong
+            ] [ gw/error request 404 "not found" ] ] ]
+        ] func [e] [ gw/error request 503 "authentication is not available" ]
+    ]
 ]
 
 ;; ---- joining the server ---------------------------------------------------
@@ -683,7 +779,8 @@ set 'handle func [request] [
     ] [
     either either str-eq path "/app-agents.js" [ str-eq http/method request "GET" ] [ 0 ] [
         gw/serve-css request "web/app-agents.js" "text/javascript; charset=utf-8" 65536
-    ] [ mcp/pages request ] ] ]
+    ] [
+    either wp/match-at? path 0 "/api/host/" [ mcp/host request ] [ mcp/pages request ] ] ] ]
 ]
 ;; The host works between two files, so by now the server has opened its database
 ;; and asked to listen.  Make the tables, and ask again with the handler above;
@@ -699,6 +796,25 @@ either http/port [
             s/+ "expires_at INTEGER NOT NULL,revoked_at INTEGER,last_used_at INTEGER,window_start INTEGER NOT NULL DEFAULT 0,window_sends INTEGER NOT NULL DEFAULT 0);CREATE VIEW IF NOT EXISTS agent_issue AS SELECT '' AS username,'' AS display_name,'' AS rooms,'' AS scopes,0 AS days,0 AS created_by,'' AS token_hash;"
             s/+ "CREATE TRIGGER IF NOT EXISTS agent_issue_insert INSTEAD OF INSERT ON agent_issue BEGIN INSERT INTO users(username,display_name,role,status,created_at) SELECT NEW.username,NEW.display_name,'user','active',strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE NOT EXISTS(SELECT 1 FROM agents a JOIN users u ON u.id=a.user_id WHERE u.username=NEW.username);INSERT OR IGNORE INTO agents(user_id,created_by,created_at) SELECT id,NEW.created_by,strftime('%s','now') FROM users"
             s/+ " WHERE username=NEW.username;INSERT INTO agent_tokens(user_id,token_hash,scopes,rooms,created_by,created_at,expires_at) SELECT id,NEW.token_hash,NEW.scopes,NEW.rooms,NEW.created_by,strftime('%s','now'),strftime('%s','now')+NEW.days*86400 FROM users WHERE username=NEW.username;END;"
+            s/+ "CREATE TABLE IF NOT EXISTS agent_hosts(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,asked_by INTEGER NOT NULL,asked_at INTEGER NOT NULL,approved_by INTEGER,approved_at INTEGER,revoked_at INTEGER,seen_at INTEGER NOT NULL,presets TEXT NOT NULL DEFAULT '[]');"
+            s/+ "CREATE TABLE IF NOT EXISTS agent_hosted(id INTEGER PRIMARY KEY,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL,host_id INTEGER NOT NULL,preset TEXT NOT NULL,room TEXT NOT NULL,about TEXT NOT NULL,turns INTEGER NOT NULL,duty INTEGER NOT NULL,created_by INTEGER NOT NULL,first_token INTEGER NOT NULL,removed_at INTEGER,state TEXT NOT NULL DEFAULT '',why TEXT NOT NULL DEFAULT '',reported_at INTEGER);"
+            ;; A second question of an agent takes the place of its first.
+            s/+ "CREATE TRIGGER IF NOT EXISTS agent_hosts_ask AFTER INSERT ON agent_hosts BEGIN UPDATE agent_hosts SET revoked_at=NEW.asked_at WHERE asked_by=NEW.asked_by AND id<>NEW.id AND approved_at IS NULL AND revoked_at IS NULL;END;"
+            ;; Without its computer, or taken from it, an agent has no access from the same moment on.
+            s/+ "CREATE TRIGGER IF NOT EXISTS agent_hosts_end AFTER UPDATE OF revoked_at ON agent_hosts WHEN NEW.revoked_at IS NOT NULL BEGIN UPDATE agent_hosted SET removed_at=NEW.revoked_at,state='',why='' WHERE host_id=NEW.id AND removed_at IS NULL;END;"
+            s/+ "CREATE TRIGGER IF NOT EXISTS agent_hosted_end AFTER UPDATE OF removed_at ON agent_hosted WHEN NEW.removed_at IS NOT NULL BEGIN UPDATE agent_tokens SET revoked_at=NEW.removed_at WHERE revoked_at IS NULL AND user_id=(SELECT id FROM users WHERE username=NEW.username);UPDATE users SET status='disabled' WHERE username=NEW.username AND id IN (SELECT user_id FROM agents);END;"
+            ;; Give an agent to a computer, or change it.  Another computer or room: the old credential ends, and the computer makes a new one.
+            s/+ "CREATE VIEW IF NOT EXISTS agent_host_it AS SELECT '' AS username,'' AS display_name,0 AS host_id,'' AS preset,'' AS room,'' AS about,0 AS turns,0 AS duty,0 AS created_by;"
+            s/+ "CREATE TRIGGER IF NOT EXISTS agent_host_it_insert INSTEAD OF INSERT ON agent_host_it BEGIN UPDATE users SET status='active' WHERE username IN (SELECT username FROM agent_hosted WHERE username=NEW.username AND removed_at IS NOT NULL) AND id IN (SELECT user_id FROM agents);"
+            s/+ "UPDATE users SET display_name=NEW.display_name WHERE username=NEW.username AND id IN (SELECT user_id FROM agents);DELETE FROM group_members WHERE user_id=(SELECT user_id FROM agents WHERE user_id=(SELECT id FROM users WHERE username=NEW.username)) AND group_id IN (SELECT g.id FROM groups g JOIN agent_hosted h ON h.room=g.slug WHERE h.username=NEW.username AND h.room<>NEW.room);"
+            s/+ "UPDATE agent_tokens SET revoked_at=strftime('%s','now') WHERE revoked_at IS NULL AND user_id=(SELECT id FROM users WHERE username=NEW.username) AND NOT EXISTS(SELECT 1 FROM agent_hosted WHERE username=NEW.username AND removed_at IS NULL AND host_id=NEW.host_id AND room=NEW.room);"
+            s/+ "INSERT INTO agent_hosted(username,display_name,host_id,preset,room,about,turns,duty,created_by,first_token) SELECT NEW.username,NEW.display_name,NEW.host_id,NEW.preset,NEW.room,NEW.about,NEW.turns,NEW.duty,NEW.created_by,(SELECT COALESCE(MAX(id),0) FROM agent_tokens) WHERE true ON CONFLICT(username) DO UPDATE SET first_token=CASE WHEN removed_at IS NULL AND host_id=excluded.host_id AND room=excluded.room THEN first_token ELSE excluded.first_token END,"
+            s/+ "display_name=excluded.display_name,host_id=excluded.host_id,preset=excluded.preset,room=excluded.room,about=excluded.about,turns=excluded.turns,duty=excluded.duty,created_by=excluded.created_by,removed_at=NULL,state='',why='',reported_at=NULL;END;"
+            ;; The only way in which a computer gets a credential accepted.
+            s/+ "CREATE VIEW IF NOT EXISTS agent_enrol AS SELECT '' AS token_hash,'' AS username,'' AS hash;CREATE TRIGGER IF NOT EXISTS agent_enrol_insert INSTEAD OF INSERT ON agent_enrol WHEN length(NEW.hash)=64 AND NEW.hash NOT GLOB '*[^0-9a-f]*' AND NOT EXISTS(SELECT 1 FROM agent_tokens WHERE token_hash=NEW.hash)"
+            s/+ " AND EXISTS(SELECT 1 FROM agent_hosted h JOIN agent_hosts o ON o.id=h.host_id LEFT JOIN users u ON u.username=h.username WHERE h.username=NEW.username AND h.removed_at IS NULL AND o.token_hash=NEW.token_hash AND o.approved_at IS NOT NULL AND o.revoked_at IS NULL AND (u.id IS NULL OR u.status='active' AND EXISTS(SELECT 1 FROM agents WHERE user_id=u.id))"
+            s/+ " AND NOT EXISTS(SELECT 1 FROM agent_tokens t WHERE t.id=(SELECT MAX(id) FROM agent_tokens WHERE user_id=u.id AND id>h.first_token) AND t.revoked_at IS NOT NULL)) BEGIN"
+            s/+ " INSERT INTO agent_issue(username,display_name,rooms,scopes,days,created_by,token_hash) SELECT username,display_name,json_array(room),json_array('read','join','send'),30,created_by,NEW.hash FROM agent_hosted WHERE username=NEW.username;UPDATE agent_tokens SET revoked_at=strftime('%s','now') WHERE revoked_at IS NULL AND token_hash<>NEW.hash AND user_id=(SELECT id FROM users WHERE username=NEW.username);END;"
             s/+ "CREATE TABLE IF NOT EXISTS agent_sends(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,key TEXT NOT NULL,room TEXT NOT NULL,text TEXT NOT NULL,reply_to INTEGER NOT NULL,started_at INTEGER NOT NULL,message_id INTEGER,UNIQUE(user_id,key));CREATE TRIGGER IF NOT EXISTS agent_sends_old AFTER INSERT ON agent_sends BEGIN DELETE FROM agent_sends WHERE started_at<NEW.started_at-86400;END;"
             either = gw/msg-sql 0 [ "" ] [ "CREATE TRIGGER IF NOT EXISTS agent_sends_done AFTER INSERT ON messages WHEN EXISTS(SELECT 1 FROM agents WHERE user_id=NEW.user_id) BEGIN UPDATE agent_sends SET message_id=NEW.id WHERE id=(SELECT id FROM agent_sends WHERE user_id=NEW.user_id AND room=NEW.group_slug AND text=NEW.text AND message_id IS NULL ORDER BY id LIMIT 1);END" ]
             func [x] [ http/listen http/port :handle ]

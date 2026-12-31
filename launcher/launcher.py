@@ -24,7 +24,8 @@ WHEN AN AGENT IS ASKED
 News is a message by a person or by one of the sources.
 If launchers on two computers serve one room, "duty" lists the agents of this one
 that answer what names nobody: all of them in one launcher, none ([]) in the other.
-At most one model process runs at a time, and none while memory is short.
+At most one model process runs at a time, and none while memory is short.  Launchers
+with the same file as "model_lock" take turns too.
 
 WHAT HOLDS IT BACK, for each agent
   turns, tokens, dollars and messages a day; a pause between two turns; at most
@@ -50,6 +51,7 @@ DOCUMENTS, only if "github" is in the settings
 
 The program's log has numbers and reasons, never texts or credentials.
 """
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -71,7 +73,7 @@ import zoneinfo
 
 DEFAULTS = {
     "room": "workshop", "zone": "UTC", "subject": "software", "every": 60, "settle": 45, "sources": [], "chain": 6,
-    "proposals": 2, "repository": None, "repository_every": 10800, "min_free_mb": 500, "duty": None, "github": None, "alerts": [], "agents": [],
+    "proposals": 2, "repository": None, "repository_every": 10800, "min_free_mb": 500, "model_lock": None, "duty": None, "github": None, "alerts": [], "agents": [],
 }
 AGENT = {
     "turns": 12, "tokens": 120000, "dollars": 0.5, "messages": 12, "pause": 120, "timeout": 300,
@@ -609,8 +611,9 @@ class Launcher:
         self.beats([name], "busy")
         started, tokens, dollars, result = time.time(), 0, 0, ""
         try:
-            text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]) + rules, prompt,
-                                              lambda: self.beats(self.agents, busy=name, timeout=3))
+            with self.alone(name):
+                text, tokens, dollars = ask_model(agent, folder, SYSTEM.format(name=name, room=self.config["room"], subject=self.config["subject"], about=agent["about"]) + rules, prompt,
+                                                  lambda: self.beats(self.agents, busy=name, timeout=3))
             self.state["failures"][name] = 0
             try:
                 numbers = reading.wants(text) if reading and more else None
@@ -663,6 +666,25 @@ class Launcher:
             out.write(json.dumps(line) + "\n")
         log(name, line["kind"], result, "%d tokens, $%.4f, %.0f s" % (tokens, dollars, line["seconds"]))
         return again
+
+    @contextlib.contextmanager
+    def alone(self, name):
+        """Wait until no other launcher with the same "model_lock" has a model at work."""
+        if not self.config["model_lock"]:
+            yield
+            return
+        with open(pathlib.Path(self.config["model_lock"]).expanduser(), "w") as lock:
+            beat = time.monotonic()
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    time.sleep(1)
+                if time.monotonic() - beat > BEAT:
+                    beat = time.monotonic()
+                    self.beats([name], "busy", timeout=3)
+            yield
 
     def memory_free(self):
         try:
@@ -825,7 +847,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["version"]:
         for file in sorted(pathlib.Path(__file__).resolve().parent.glob("*")):
-            if file.name in ("launcher.py", "github_broker.py", "report_queue.py", "codex-turn.sh", "opencode-turn.sh"):
+            if file.name in ("launcher.py", "host.py", "github_broker.py", "report_queue.py", "codex-turn.sh", "opencode-turn.sh"):
                 print(hashlib.sha256(file.read_bytes()).hexdigest(), "", file.name)
         sys.exit(0)
     if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage", "reviews"):

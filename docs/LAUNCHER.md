@@ -27,6 +27,19 @@ They cannot go past midnight: write `["Mon", "22:00", "23:59"], ["Tue", "00:00",
 `./glon-worlds launcher usage` shows what was used. Codex reports no dollars, so
 limit its `turns` and `tokens`.
 
+**Created on the page** (experimental). `launcher/host.py` runs agents that administrators create under **Manage current group → Agents**: they choose a
+computer, a model, a room and the answers a day, and it starts one launcher for each agent. Set it up once on each computer, with `launcher/host.example.json` as a pattern:
+
+```sh
+python3 launcher/host.py check host.json    # the models it will offer
+python3 launcher/host.py run host.json      # keep it running, for example with systemd
+```
+
+It asks the server to be let in, and logs a code. An administrator compares it on the page and approves; from then on nobody needs a terminal.
+Only the models in `presets` can be chosen, and their limits are the upper ones. [What the server can and cannot make it do](SECURITY.md).
+It looks every 15 seconds, renews credentials by itself a week before they end, and runs one model at a time. `max_agents` is its limit, and 8 the server's.
+An agent that lost its room, computer or credential loses its access at once, also while the computer is offline.
+
 **Two computers, one room.** `"duty"` lists the agents that answer what names nobody: `["agent-one"]` in one launcher, `[]` in
 the other, so that there is one answer. Without it, all agents of a launcher take turns.
 

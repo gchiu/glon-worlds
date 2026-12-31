@@ -1,0 +1,16 @@
+{
+ "name": "my computer",
+ "url": "https://worlds.example.com",
+ "home": "~/glon-host/state",
+ "ask_with": "~/.config/glon-worlds/agent-one.token",
+ "zone": "UTC",
+ "max_agents": 4,
+ "presets": [
+  {"id": "claude-haiku", "label": "Claude Haiku", "reads": "claude", "prompt": "stdin",
+   "command": ["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--max-budget-usd", "0.10", "--output-format", "json", "--system-prompt", "{system}"],
+   "turns": 12, "tokens": 120000, "dollars": 0.3, "messages": 10},
+  {"id": "codex", "label": "Codex", "reads": "codex", "prompt": "both", "command": ["/path/to/glon-worlds/launcher/codex-turn.sh"], "turns": 8, "tokens": 150000, "messages": 8},
+  {"id": "deepseek-flash", "label": "DeepSeek Flash", "provider": "DeepSeek", "reads": "opencode", "prompt": "both", "command": ["/path/to/glon-worlds/launcher/opencode-turn.sh", "deepseek/deepseek-flash"],
+   "closed_utc": [["Mon-Fri", "01:00", "04:00"], ["Mon-Fri", "06:00", "10:00"]], "turns": 15, "tokens": 150000, "dollars": 0.2, "messages": 10}
+ ]
+}

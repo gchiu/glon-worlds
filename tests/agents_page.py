@@ -41,6 +41,8 @@ def run(world, page, label, tap):
             page.locator("#nav-toggle").tap()
         press("#group-manage"); page.wait_for_selector("#admin-panel:not([hidden])"); press("#admin-tab-agents")
         page.wait_for_function("typeof agentAdminList !== 'undefined' && agentAdminRooms.length")
+        if not page.evaluate("document.getElementById('agent-advanced').open"):
+            press("#agent-advanced > summary")
 
     asked, wrong, dialogs = [], [], []
     page.on("request", lambda r: asked.append(r.url)); page.on("pageerror", lambda e: wrong.append(str(e))); page.on("console", lambda m: wrong.append(m.text) if "Content Security" in m.text or "Content-Security" in m.text else None)

@@ -1,11 +1,17 @@
 "use strict";
 /* Administration of agents and workers: the tab "Agents" of the management.
  *
+ * An agent is created for a computer that runs host.py: the page sends the names of a
+ * computer, one of its models and a room, and that computer does the rest.  No
+ * credential comes here.  The part "Advanced" is for a program that somebody connects by hand:
+ *
  * It uses /api/agents, which the server gives to administrators only.  The
  * credential is in the server's answer once.  It is kept in one field of this
  * page and nowhere else, until "Done", or until the management is closed. */
 const AGENT_RIGHTS = { read: "Read", join: "Join rooms", send: "Send" };
 const AGENT_PLACES = [["claude", "Claude Code"], ["codex", "Codex"], ["opencode", "OpenCode"], ["launcher", "Glon launcher"], ["other", "Another MCP client"]];
+const AGENT_NOW = { available: "Running", busy: "Working", scheduled: "Resting: closed hours", paused: "Paused" };
+let agentAdminHosts = [], agentAdminHosted = [];
 let agentAdminList = [], agentAdminRooms = [], agentAdminRound = 0;
 
 function agentNode(tag, props, ...children) {
@@ -23,7 +29,38 @@ const agentUi = (function () {
   };
   ui.hint = agentNode("p", { id: "agent-hint", hidden: true });
   ui.hint.setAttribute("role", "status");
-  ui.create = button("agent-create", "Create agent or worker", function () { openAgentForm(null); });
+  ui.create = button("agent-create", "Connect a program by hand", function () { openAgentForm(null); });
+
+  /* The form for an agent on one of the computers */
+  ui.hostCreate = button("hosted-create", "Create agent", function () { openHostedForm(null); });
+  ui.hostTitle = agentNode("h3", {});
+  ui.hostName = agentNode("input", { id: "hosted-name", autocomplete: "off", spellcheck: false, maxLength: 26 });
+  ui.hostName.setAttribute("autocapitalize", "none");
+  ui.hostName.setAttribute("aria-label", "Username, after agent-");
+  ui.hostNameLine = agentNode("label", {}, "Username", agentNode("span", { className: "agent-name-line" }, agentNode("span", { className: "agent-prefix", textContent: "agent-" }), ui.hostName));
+  ui.hostDisplay = agentNode("input", { id: "hosted-display", maxLength: 64, autocomplete: "off" });
+  ui.hostHost = agentNode("select", { id: "hosted-host" });
+  ui.hostProvider = agentNode("select", { id: "hosted-provider" });
+  ui.hostPreset = agentNode("select", { id: "hosted-preset" });
+  ui.hostRoom = agentNode("select", { id: "hosted-room" });
+  ui.hostAbout = agentNode("textarea", { id: "hosted-about", rows: 3, maxLength: 600, placeholder: "For example: look for errors in the reasoning." });
+  ui.hostTurns = agentNode("input", { id: "hosted-turns", type: "number", min: "1" });
+  ui.hostDuty = agentNode("input", { id: "hosted-duty", type: "checkbox" });
+  ui.hostNote = agentNode("p", { className: "admin-selected" });
+  ui.hostSave = agentNode("button", { type: "submit", id: "hosted-save" });
+  ui.hostForm = agentNode("form", { id: "hosted-form", className: "admin-form", hidden: true }, ui.hostTitle, ui.hostNameLine,
+    agentNode("label", {}, "Display name", ui.hostDisplay), agentNode("label", {}, "Runs on", ui.hostHost),
+    agentNode("label", {}, "Provider", ui.hostProvider), agentNode("label", {}, "Model", ui.hostPreset), ui.hostNote, agentNode("label", {}, "Room", ui.hostRoom),
+    agentNode("label", {}, "Its part in the room (may be empty)", ui.hostAbout), agentNode("label", {}, "Answers a day, at most", ui.hostTurns),
+    agentNode("label", { className: "agent-choice" }, ui.hostDuty, "Also answers messages that name nobody"),
+    agentNode("div", { className: "admin-actions" }, ui.hostSave, button("hosted-cancel", "Cancel", closeHostedForm)));
+  ui.hostForm.noValidate = true;
+  ui.hostForm.addEventListener("submit", function (ev) { ev.preventDefault(); saveHosted(); });
+  ui.hostHost.addEventListener("change", function () { hostedChoices("host"); });
+  ui.hostProvider.addEventListener("change", function () { hostedChoices("provider"); });
+  ui.hostPreset.addEventListener("change", function () { hostedChoices("preset"); });
+  ui.hosts = agentNode("div", { id: "agent-hosts", className: "agent-admin-list" });
+  ui.hosts.setAttribute("role", "list");
 
   /* The form, to create one or to renew */
   ui.title = agentNode("h3", { id: "agent-form-title" });
@@ -77,11 +114,14 @@ const agentUi = (function () {
 
   ui.list = agentNode("div", { id: "agent-list", className: "agent-admin-list" });
   ui.list.setAttribute("role", "list");
-  adminTabState.sections.agents.append(agentNode("h3", { textContent: "Agents and workers" }), ui.hint, ui.made, ui.create, ui.form, ui.list);
+  ui.advanced = agentNode("details", { id: "agent-advanced" }, agentNode("summary", { textContent: "Advanced: external development workers" }),
+    agentNode("p", { className: "admin-selected", textContent: "For a program that you start yourself, such as a development session. It needs a terminal on its computer." }), ui.create, ui.form, ui.made);
+  adminTabState.sections.agents.append(agentNode("h3", { textContent: "Agents and workers" }), ui.hint, ui.hostCreate, ui.hostForm, ui.list,
+    agentNode("h3", { textContent: "Computers" }), ui.hosts, ui.advanced);
 
   /* Closing the management, or signing out, takes the credential away.  A touch beside
    * the card is easily made by mistake: while a credential is shown it does nothing. */
-  new MutationObserver(function () { if (adminPanelEl.hidden) { forgetAgentToken(); closeAgentForm(); agentSay(""); } })
+  new MutationObserver(function () { if (adminPanelEl.hidden) { hostedWatch = 0; forgetAgentToken(); closeAgentForm(); closeHostedForm(); agentSay(""); } })
     .observe(adminPanelEl, { attributes: true, attributeFilter: ["hidden"] });
   adminPanelEl.addEventListener("click", function (ev) { if (ev.target === adminPanelEl && !ui.made.hidden) ev.stopImmediatePropagation(); }, true);
   return ui;
@@ -146,14 +186,20 @@ async function loadAgentAdmin() {
     a.live = a.credentials.filter(function (c) { return c.status !== "revoked" && c.status !== "expired" && c.expires_at > now; });
     a.newest = a.live[0] || a.credentials[0];
   }
+  agentAdminHosts = Array.isArray(data.hosts) ? data.hosts : [];
+  agentAdminHosted = Array.isArray(data.hosted) ? data.hosted : [];
   agentAdminRooms = rooms.map(function (g) { return { slug: String(g.slug), name: String(g.name || g.slug) }; });
   renderAgentAdmin();
 }
 
 function renderAgentAdmin() {
   agentUi.list.replaceChildren();
-  if (!agentAdminList.length) agentUi.list.append(agentNode("p", { textContent: "No agents yet." }));
+  renderAgentHosts();
+  for (const h of agentAdminHosted) agentUi.list.append(hostedItem(h));
+  if (!agentAdminList.length && !agentAdminHosted.length) agentUi.list.append(agentNode("p", { textContent: "No agents yet." }));
+  const hosted = new Set(agentAdminHosted.map(function (h) { return h.username; }));
   for (const a of agentAdminList) {
+    if (hosted.has(a.username)) continue;
     const state = a.disabled ? "Disabled" : a.live.length ? "Enabled" : a.newest.status === "revoked" ? "Revoked" : "Expired";
     const line = function (text, bad) { return agentNode("span", { className: "agent-more" + (bad ? " agent-ends" : ""), textContent: text }); };
     const label = agentNode("span", { className: "agent-state", textContent: state });
@@ -249,7 +295,7 @@ function openAgentForm(a) {
   forgetAgentToken();
   agentSay("");
   agentUi.title.textContent = a ? "Renew " + a.username : "New agent or worker";
-  agentUi.save.textContent = a ? "Make new credential" : "Create";
+  agentUi.save.textContent = a ? "Make new credential" : "Create credential";
   agentUi.fresh.hidden = !!a;
   agentUi.endLine.hidden = !(a && a.live.length);
   agentUi.end.checked = true;
@@ -263,6 +309,174 @@ function openAgentForm(a) {
   agentUi.form.hidden = false;
   agentUi.form.scrollIntoView({ block: "nearest" });
   (a ? agentUi.days : agentUi.name).focus();
+}
+
+/* ---- agents on a computer ---- */
+
+function agentLine(text, bad) { return agentNode("span", { className: "agent-more" + (bad ? " agent-ends" : ""), textContent: text }); }
+function agentButton(text, name, run) {
+  const b = agentNode("button", { type: "button", textContent: text });
+  b.setAttribute("aria-label", text + " " + name);
+  b.addEventListener("click", function () { run(b); });
+  return b;
+}
+function hostById(id) { return agentAdminHosts.find(function (h) { return h.id === id; }); }
+function hostHere(h) { return !!h && typeof h.seen === "number" && h.seen < 90; }
+function presetsOf(h) { return h && Array.isArray(h.presets) ? h.presets.filter(function (p) { return p && typeof p === "object"; }) : []; }
+
+function renderAgentHosts() {
+  agentUi.hosts.replaceChildren();
+  agentUi.hostCreate.disabled = !agentAdminHosts.some(function (h) { return h.approved; });
+  if (!agentAdminHosts.length) agentUi.hosts.append(agentNode("p", { className: "admin-selected", textContent: "No computer has asked to run agents yet." }));
+  for (const h of agentAdminHosts) {
+    const name = String(h.name), state = !h.approved ? "waiting" : hostHere(h) ? "online" : "offline";
+    const item = agentNode("div", { className: "agent-admin-item" }, agentNode("strong", { textContent: name }),
+      agentNode("span", { className: "agent-state", textContent: { waiting: "Asks to be let in", online: "Online", offline: "Offline" }[state] }));
+    item.setAttribute("role", "listitem");
+    item.dataset.host = name;
+    item.dataset.state = state;
+    if (h.approved) {
+      item.append(agentLine("Models: " + (presetsOf(h).map(function (p) { return String(p.label) + (p.ready ? "" : " (not installed)"); }).join(", ") || "none yet")));
+      if (state === "offline") item.append(agentLine("Last heard " + agoText(Number(h.seen) || 0) + ". Its agents do not run now.", true));
+    } else item.append(agentLine("Asked by " + String(h.asked_by) + ", code " + String(h.code) + ". Say yes only if you have just set up this computer."));
+    const act = function (button, sure, doing, action, done) {
+      if (sure && !window.confirm(sure)) return;
+      agentWork(button, doing, async function () { await agentPost({ action: action, id: h.id }); return done; });
+    };
+    item.append(agentNode("div", { className: "admin-actions" }, h.approved
+      ? agentButton("Remove", name, function (b) { act(b, "Remove " + name + "? Its agents lose access at once and are removed too.", "Removing\u2026", "remove-host", name + " is removed, with its agents."); })
+      : agentNode("span", { className: "admin-actions" },
+        agentButton("Approve", name, function (b) { act(b, "Let " + name + " (code " + h.code + ") run agents that you create?", "Approving\u2026", "approve-host", name + " may run agents now."); }),
+        agentButton("Refuse", name, function (b) { act(b, "", "Refusing\u2026", "remove-host", name + " was refused."); }))));
+    agentUi.hosts.append(item);
+  }
+}
+
+/* What is true now: what its computer says of the program, and the program of itself. */
+function hostedState(h) {
+  const host = hostById(h.host);
+  if (h.disabled) return ["disabled", "Stopped"];
+  if (h.state === "problem") return ["problem", "Problem"];
+  if (!hostHere(host)) return ["offline", "Computer offline"];
+  if (h.state === "running" && typeof h.beat === "number" && h.beat < 180 && Object.hasOwn(AGENT_NOW, h.now)) return [h.now === "available" || h.now === "busy" ? "enabled" : "resting", AGENT_NOW[h.now]];
+  return ["starting", "Starting"];
+}
+
+function hostedItem(h) {
+  const name = String(h.username), host = hostById(h.host), state = hostedState(h);
+  const preset = presetsOf(host).find(function (p) { return p.id === h.preset; });
+  const item = agentNode("div", { className: "agent-admin-item" }, agentNode("strong", { textContent: String(h.display_name) }),
+    agentNode("span", { className: "agent-state", textContent: state[1] }),
+    agentLine(name + " \u00b7 " + (preset ? String(preset.provider) + ", " + String(preset.label) : String(h.preset)) + " \u00b7 on " + (host ? String(host.name) : "?")),
+    agentLine("Room: " + String(h.room) + " \u00b7 at most " + h.turns + (h.turns === 1 ? " answer" : " answers") + " a day" + (h.duty ? " \u00b7 also answers what names nobody" : "")));
+  item.setAttribute("role", "listitem");
+  item.dataset.agent = name;
+  item.dataset.state = state[0];
+  if (state[0] === "problem") item.append(agentLine(String(h.why || "It does not run."), true));
+  if (state[0] === "resting" && h.note) item.append(agentLine(String(h.note)));
+  const off = h.disabled === true;
+  item.append(agentNode("div", { className: "admin-actions" },
+    agentButton(off ? "Start" : "Stop", name, function (b) {
+      agentWork(b, (off ? "Starting " : "Stopping ") + name + "\u2026", async function () {
+        await agentPost({ action: off ? "enable" : "disable", username: name });
+        if (off) watchHosted(name);
+        return off ? name + " is being started." : name + " is stopped and has no access.";
+      });
+    }),
+    agentButton("Change", name, function () { openHostedForm(h); }),
+    agentButton("Remove", name, function (b) {
+      if (!window.confirm("Remove " + name + "? It stops and loses access at once. Its messages stay.")) return;
+      agentWork(b, "Removing\u2026", async function () { await agentPost({ action: "remove", username: name }); return name + " is removed."; });
+    })));
+  return item;
+}
+
+/* Fill the choices that depend on the one that was changed; keep what still fits. */
+function hostedChoices(from) {
+  const ui = agentUi, host = hostById(Number(ui.hostHost.value)), presets = presetsOf(host);
+  const fill = function (select, options, keep) {
+    select.replaceChildren(...options);
+    if (options.some(function (o) { return o.value === keep && !o.disabled; })) select.value = keep;
+    else { const first = options.find(function (o) { return !o.disabled; }); if (first) select.value = first.value; }
+  };
+  if (from === "host") fill(ui.hostProvider, Array.from(new Set(presets.map(function (p) { return String(p.provider); }))).map(function (p) { return new Option(p, p); }), ui.hostProvider.value);
+  if (from !== "preset") fill(ui.hostPreset, presets.filter(function (p) { return String(p.provider) === ui.hostProvider.value; }).map(function (p) {
+    return Object.assign(new Option(String(p.label) + (p.ready ? "" : " (not installed)"), String(p.id)), { disabled: !p.ready });
+  }), ui.hostPreset.value);
+  const preset = presets.find(function (p) { return p.id === ui.hostPreset.value; });
+  const most = preset ? Number(preset.turns) || 1 : 1;
+  ui.hostTurns.max = String(most);
+  if (from !== "keep" && (!ui.hostTurns.value || Number(ui.hostTurns.value) > most)) ui.hostTurns.value = String(most);
+  const closed = preset && Array.isArray(preset.closed_utc) ? preset.closed_utc.map(function (c) { return c.join(" ").replace(/ (\S+)$/, "\u2013$1"); }).join(", ") : "";
+  ui.hostNote.textContent = (hostHere(host) ? "" : "This computer is offline: the agent starts when it is back. ") + (preset ? "This computer allows " + most + " answers a day." : "This computer offers no model now.") + (closed ? " Not used at " + closed + " UTC." : "")
+    + " What the room says to it goes to " + (ui.hostProvider.value || "the provider") + ".";
+}
+
+let hostedFormFor = null, hostedWatch = 0;
+function closeHostedForm() {
+  agentUi.hostForm.hidden = true;
+  agentUi.hostCreate.hidden = false;
+}
+function openHostedForm(h) {
+  const ui = agentUi;
+  hostedFormFor = h;
+  hostedWatch = 0;
+  agentSay("");
+  ui.hostTitle.textContent = h ? "Change " + h.username : "New agent";
+  ui.hostSave.textContent = h ? "Save" : "Create and start";
+  ui.hostNameLine.hidden = !!h;
+  ui.hostName.value = "";
+  ui.hostDisplay.value = h ? String(h.display_name) : "";
+  ui.hostAbout.value = h ? String(h.about) : "";
+  ui.hostTurns.value = h ? String(h.turns) : "";
+  ui.hostDuty.checked = !!h && !!h.duty;
+  ui.hostHost.replaceChildren(...agentAdminHosts.filter(function (o) { return o.approved; }).sort(function (a, b) { return hostHere(b) - hostHere(a); })
+    .map(function (o) { return new Option(String(o.name) + (hostHere(o) ? "" : " (offline)"), String(o.id)); }));
+  if (h) ui.hostHost.value = String(h.host);
+  hostedChoices("host");
+  const preset = h && presetsOf(hostById(h.host)).find(function (p) { return p.id === h.preset; });
+  if (preset) { ui.hostProvider.value = String(preset.provider); hostedChoices("provider"); if (preset.ready) ui.hostPreset.value = h.preset; hostedChoices("preset"); }
+  ui.hostRoom.replaceChildren(...agentAdminRooms.map(function (r) { return new Option(r.name, r.slug); }));
+  ui.hostRoom.value = h ? String(h.room) : agentAdminRooms.some(function (r) { return r.slug === currentGroup; }) ? currentGroup : ui.hostRoom.value;
+  ui.hostCreate.hidden = true;
+  ui.hostForm.hidden = false;
+  ui.hostForm.scrollIntoView({ block: "nearest" });
+  (h ? ui.hostDisplay : ui.hostName).focus();
+}
+
+function saveHosted() {
+  const ui = agentUi, h = hostedFormFor, turns = Number(ui.hostTurns.value), most = Number(ui.hostTurns.max);
+  const name = h ? String(h.username) : "agent-" + ui.hostName.value.trim().toLowerCase();
+  const wrong = !/^agent-[a-z0-9][a-z0-9-]{0,25}$/.test(name) ? "The username needs a-z, 0-9 or -, and at most 32 characters together."
+    : !ui.hostPreset.value ? "This computer offers no model now." : !ui.hostRoom.value ? "Choose a room."
+        : !Number.isInteger(turns) || turns < 1 || turns > most ? "Answers a day: 1 to " + most + "."
+          : new TextEncoder().encode(ui.hostAbout.value.trim()).length > 600 ? "The text about its part is too long." : "";
+  if (wrong) { agentSay(wrong, "error"); return; }
+  agentWork(ui.hostSave, h ? "Saving\u2026" : "Creating\u2026", async function () {
+    await agentPost({ action: "host", username: name, display_name: ui.hostDisplay.value.trim() || name, host: Number(ui.hostHost.value), preset: ui.hostPreset.value,
+      room: ui.hostRoom.value, about: ui.hostAbout.value.trim(), turns: turns, duty: ui.hostDuty.checked, change: !!h });
+    closeHostedForm();
+    if (!h || !h.disabled) watchHosted(name);
+    return h ? name + " is changed." + (h.disabled ? " It is still stopped." : " Its computer applies it now.") : name + " is created. Its computer starts it now.";
+  });
+}
+
+/* Look every 3 seconds until it runs, and say so; at most two minutes. */
+async function watchHosted(name) {
+  const mine = hostedWatch = Date.now() + Math.random(), began = Date.now();
+  while (hostedWatch === mine && Date.now() - began < 120000) {
+    await new Promise(function (done) { setTimeout(done, 3000); });
+    if (hostedWatch !== mine) return;
+    try { await loadAgentAdmin(); } catch (_) { continue; }
+    const h = agentAdminHosted.find(function (o) { return o.username === name; });
+    if (!h || h.disabled || hostedWatch !== mine) return;
+    const state = hostedState(h);
+    if (state[0] === "enabled") { agentSay(name + " is running in " + h.room + ". Write @" + name + " there to speak to it.", "success"); return; }
+    if (state[0] === "resting") { agentSay(name + " is started, and rests now: " + (h.note || state[1]) + ".", "success"); return; }
+    if (state[0] === "problem") { agentSay(name + " does not run: " + h.why + ".", "error"); return; }
+    if (state[0] === "offline") { agentSay(name + " starts when its computer is online again.", "error"); return; }
+  }
+  if (hostedWatch === mine) agentSay(name + " did not start within two minutes. Look at its line below again later.", "error");
 }
 
 function saveAgent() {

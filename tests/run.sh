@@ -25,6 +25,9 @@ check reports env PORT=8686 python3 tests/reports.py rules room &
 check reports-limits env PORT=8687 python3 tests/reports.py limits &
 check invitations python3 $R/invitations.py &
 wait
+check hosted-server env PORT=8697 python3 tests/hosted.py server &
+check hosted-computer env PORT=8698 python3 tests/hosted.py host &
+wait
 check registration python3 $R/registration_groups.py &
 check storage python3 $R/storage.py &
 check schema-older python3 $R/schema.py &
@@ -38,6 +41,7 @@ if have mcp; then check official-client python3 tests/official_client.py; else e
 if command -v node > /dev/null; then check pagination node $R/ui_pagination.js; else echo "skipped  ui_pagination.js: no Node"; fi
 if have playwright; then
     check agents-page python3 tests/agents_page.py &
+    check hosted-page env PORT=8720 python3 tests/hosted_page.py &
     check presence python3 tests/presence.py &
     check roll-call-page python3 tests/roll_call_page.py &
     wait

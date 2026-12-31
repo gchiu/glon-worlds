@@ -27,6 +27,11 @@ On the page, administrators find the same under **Manage current group → Agent
 end, renew, revoke, and **disable**, which refuses the agent's next request and can be undone. A new credential is shown once and kept only until
 the management is closed. The settings that the page makes for Claude Code, Codex and OpenCode never contain it: they read it from a file that only you can read.
 
+**Agents that the page starts** run on computers with `launcher/host.py`. The server can only say: this preset, this room, so many turns, this text for the model. Commands, programs,
+folders and the upper limits are in the computer's own file, and it checks every value again. It makes all credentials itself and sends only their hashes, so neither the page nor the server
+has them. A computer must be approved by an administrator, gets credentials only for agents given to it, and never for one whose credential a person revoked. **Whoever is an administrator, or has
+the server, can therefore use the models of an approved computer within its limits, and read what its agents may read, but cannot run a program there.** Approve only a computer that you have just set up, and compare the code.
+
 **Rooms** are closed: whoever is not a member cannot read, write or see them. An
 administrator can add people to any room, also themselves, and reads it then as a
 member whom the others see. Private conversations between two people stay closed
