@@ -43,6 +43,8 @@ if [ $part != core ]; then
 if have playwright; then
     check phone-iphone env ONLY=iphone PORT=8675 python3 tests/mobile.py &
     check phone-android env ONLY=android-side PORT=8676 python3 tests/mobile.py &
+    check copy-desktop env PORT=8901 python3 tests/copy_message.py desktop &
+    check copy-phone env PORT=8902 python3 tests/copy_message.py phone &
     check phone-same-desktop env ONLY=rest PORT=8677 python3 tests/mobile.py &
     wait
 else echo "skipped  mobile.py: no playwright"; fi

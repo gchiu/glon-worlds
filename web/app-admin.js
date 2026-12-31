@@ -1378,9 +1378,9 @@ if (phoneQuery) (function () {
     }
   };
 
-  /* ---- the number of a message ---- */
-  async function copyNumber(id) {
-    const text = "#" + id;
+  /* ---- the number of a message, and its text ---- */
+  async function copyText(text, what) {
+    const from = document.activeElement;
     let done = false;
     try { await navigator.clipboard.writeText(text); done = true; } catch (_) { /* the older way */ }
     if (!done) {
@@ -1392,8 +1392,39 @@ if (phoneQuery) (function () {
       area.select();
       try { done = document.execCommand("copy"); } catch (_) { done = false; }
       area.remove();
+      if (from && from.focus) from.focus({ preventScroll: true });
     }
-    status(done ? "Copied " + text : "Could not copy " + text, done ? "success" : "error");
+    status(done ? "Copied " + what : "Could not copy " + what, done ? "success" : "error");
+    return done;
+  }
+  /* Two sheets of paper, or a tick.  Drawn, because not every phone has a letter for it. */
+  const SVG = "http://www.w3.org/2000/svg";
+  const SHEETS = "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3", TICK = "M3 8.5l3.5 3.5L13 4.5";
+  function copyButton(m) {
+    const button = document.createElement("button");
+    const label = "Copy the text of message " + String(m.id);
+    button.type = "button";
+    button.className = "copy-action";
+    button.title = "Copy text";
+    button.setAttribute("aria-label", label);
+    const icon = document.createElementNS(SVG, "svg"), line = document.createElementNS(SVG, "path");
+    icon.setAttribute("viewBox", "0 0 16 16");
+    icon.setAttribute("aria-hidden", "true");
+    line.setAttribute("d", SHEETS);
+    icon.append(line);
+    button.append(icon);
+    let back = 0;
+    function tick(on) {
+      button.classList.toggle("copied", on);
+      line.setAttribute("d", on ? TICK : SHEETS);
+      clearTimeout(back);
+      if (on) back = setTimeout(tick, 1500, false);
+    }
+    button.addEventListener("click", async function () {
+      /* What was written, not what is drawn: no name, time, quotation, button or preview gets into it. */
+      tick(await copyText(String(m.text), "message #" + m.id));
+    });
+    return button;
   }
   const phoneBaseMessageElement = messageElement;
   messageElement = function (m) {
@@ -1403,8 +1434,9 @@ if (phoneQuery) (function () {
     number.className = "message-id";
     number.textContent = "#" + String(m.id);
     number.setAttribute("aria-label", "Copy message number " + String(m.id));
-    number.addEventListener("click", function () { copyNumber(m.id); });
+    number.addEventListener("click", function () { copyText("#" + m.id, "#" + m.id); });
     row.querySelector(".author").after(number);
+    if (String(m.text ?? "").trim()) row.querySelector(".text").after(copyButton(m));        // a picture alone has no text
     return row;
   };
 

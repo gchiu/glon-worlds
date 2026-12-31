@@ -274,7 +274,8 @@ def manage(world, browser, device):
 
 
 def desktop(world, browser):
-    """A wide screen: each element where it was, with the same look, as with the version before"""
+    """A wide screen: each element where it was, with the same look, as with the version before.  The rows of messages have
+    a number and a copy button since; copy_message.py looks at them."""
     old = {f: subprocess.run(["git", "show", "%s:%s%s" % (BASE, WEB, f)], cwd=ROOT, capture_output=True, check=True).stdout.decode() for f in ("app.css", "app-admin.js")}
     seen = {}
     for width, height in ((1280, 800), (900, 700), (1000, 450)):
@@ -300,11 +301,11 @@ def desktop(world, browser):
             page.locator(".reply-action").last.click()
             page.evaluate("stopPolling = true; clearTimeout(pollTimer); status('', null)")
             page.wait_for_timeout(300)
-            seen[version] = page.evaluate("""() => [...document.querySelectorAll('body *')].filter(e => e.getClientRects().length && !['SCRIPT'].includes(e.tagName)).map(e => {
+            seen[version] = page.evaluate("""() => [...document.querySelectorAll('body *')].filter(e => !e.closest('#messages') && e.getClientRects().length && !['SCRIPT'].includes(e.tagName)).map(e => {
               const r = e.getBoundingClientRect(), c = getComputedStyle(e);
               return [e.tagName, e.id, e.className.replace ? e.className.replace(/ ?(minor|off|at-top)/g, '') : '', Math.round(r.left * 4), Math.round(r.top * 4), Math.round(r.width * 4), Math.round(r.height * 4), c.color, c.backgroundColor, c.fontSize].join(' '); })""")
             page.mouse.move(1, 1)
-            seen[version + " picture"] = page.screenshot(animations="disabled", caret="hide")
+            seen[version + " picture"] = page.screenshot(animations="disabled", caret="hide", mask=[page.locator("#messages")])
             shot(page, "desktop-%d-%s" % (width, version))
             context.close()
         first = next((p for p in zip(seen["before"], seen["now"]) if p[0] != p[1]), None)
