@@ -63,6 +63,7 @@ def rules():
     expect("a person answers one", who("alice", "why?", 5) == ["agent-two"])
     expect("a person names nobody: one, in turn", [who("alice", "Hello", number=n) for n in (10, 11)] == [["agent-one"], ["agent-two"]])
     expect("then only one that may", who("alice", "Hello", number=10, free={"agent-two"}) == ["agent-two"])
+    expect("no duty here: what names nobody is for the other launcher", who("alice", "Hello", free=set()) == [] and who("agent-builder", "Done.", free=set()) == [] and who("alice", "agent-two?", free=set()) == ["agent-two"])
     expect("a person speaks to an agent of somebody else", who("alice", "@agent-codex, please") == [] and who("alice", "why?", 7) == [])
     expect("an agent's bare name is no call", who("agent-codex", "agent-one is right") == [])
     expect("with @ it is", who("agent-codex", "@agent-one is that right?") == ["agent-one"])
@@ -145,6 +146,15 @@ def whole(world):
 
     person("An old message, before the launcher.")
     launcher = fresh()
+    for duty, wanted in ((["agent-one"], ["agent-one"]), ([], []), (["agent-two"], ["agent-two"])):
+        (base / "config.json").write_text(json.dumps({**config, "duty": duty, "home": str(base / ("duty-%d" % len(str(duty))))}))
+        one = fresh(); one.state["seen"] = 0; one.read()
+        expect("duty %s" % duty, sorted(one.state["waiting"]) == wanted, one.state["waiting"])
+    try:
+        (base / "config.json").write_text(json.dumps({**config, "duty": ["agent-x"]})); fresh(); expect("duty for an unknown agent", False)
+    except SystemExit:
+        expect("duty for an unknown agent", True)
+    (base / "config.json").write_text(json.dumps(config))
     launcher.check()
     launcher.step()
     launcher.step()
