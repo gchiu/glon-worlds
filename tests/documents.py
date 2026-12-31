@@ -231,7 +231,7 @@ def private(base):
     """A private repository: who gets what, and where the credential can be seen."""
     work, public = make(base), Repository(base / "public")
     fake = "gwa_" + "Zz9" * 12
-    work.commit({"reports/LEAK.md": "# Leak\n\nThe key was %s and\n-----BEGIN " + "PRIVATE KEY-----\nCANARYKEY\n-----END PRIVATE KEY-----\nafter\n" % fake}, 7)
+    work.commit({"reports/LEAK.md": "# Leak\n\nThe key was %s and\n-----BEGIN %s KEY-----\nCANARYKEY\n-----END %s KEY-----\nafter\n" % (fake, "PRIVATE", "PRIVATE")}, 7)
     public.commit({"docs/x.md": "# Public\n"}, 1)
     hub = GitHub({"me/closed": work, "me/open": public, "me/second": public}, {"me/closed": PAT, "me/second": OTHER_PAT})
     file, second = base / "pat", base / "pat2"
