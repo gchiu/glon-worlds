@@ -8,7 +8,7 @@
 A private repository can be approved with a fine-grained credential of its own. The credential stays in the broker, and the lists of
 repositories, branches and paths work as before. The launcher of the repository and the one that runs are one program again.
 
-**Open:** OpenCode with DeepSeek. It is prepared on the development server, and waits for the hours in which the owner allows DeepSeek (from 10:00 UTC).
+All tests that were asked for have been made. What remains is the review, and the decision about a deployment.
 
 ## The real test
 
@@ -68,7 +68,7 @@ that fits into the limit for one question (24,000 bytes, as before) is now given
 |---|---|
 | `tests/documents.py`: the broker attacked, and the launcher with a real server | 183 of 183, of these 74 new |
 | Protections of the credential removed on purpose, one at a time | 12 of 12 noticed |
-| `tests/isolation.py` with real models, from a built package | Claude Code 2.1.358: 15 of 15. Codex: 15 of 15. OpenCode with DeepSeek: pending |
+| `tests/isolation.py` with real models, from a built package | Claude Code 2.1.358: 15 of 15. Codex: 15 of 15. OpenCode 2.4.2 with DeepSeek, on the development server and through its local gateway: 15 of 15 |
 | `tests/launcher.py`, with `duty` | 76 of 76 |
 | Roll call and its page, acceptance, sessions, invitations, registration, storage, schema, private messages, groups, cache, page, presence, pagination, official MCP client | all pass |
 | Real GitHub and real model, a public and a private repository | a review with the exact commit |
@@ -94,6 +94,5 @@ New attacks with a private repository:
 
 ## Before a deployment
 
-1. The test with DeepSeek.
-2. A review of this branch, and a decision which agents may have the documents.
-3. Renew the credential before it ends: `launcher check` shows when.
+1. A review of this branch, and a decision which agents may have the documents.
+2. Renew the credential before it ends: `launcher check` shows when.
