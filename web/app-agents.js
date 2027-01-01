@@ -123,13 +123,15 @@ const agentUi = (function () {
 
   /* Closing the management, or signing out, takes the credential away.  A touch beside
    * the card is easily made by mistake: while a credential is shown it does nothing. */
-  new MutationObserver(function () { if (adminPanelEl.hidden) { hostedWatch = 0; forgetAgentToken(); closeAgentForm(); closeHostedForm(); agentSay(""); } })
+  new MutationObserver(function () { if (adminPanelEl.hidden) { forgetAgentToken(); closeAgentForm(); closeHostedForm(); agentSay(""); } })
     .observe(adminPanelEl, { attributes: true, attributeFilter: ["hidden"] });
   adminPanelEl.addEventListener("click", function (ev) { if (ev.target === adminPanelEl && !ui.made.hidden) ev.stopImmediatePropagation(); }, true);
   return ui;
 })();
 
+/* Beside the forms; and if the management was closed meanwhile, where the room says things. */
 function agentSay(text, kind) {
+  if (text && kind && adminPanelEl.hidden && isAdmin()) status(text, kind);
   agentUi.hint.hidden = !text;
   agentUi.hint.textContent = text;
   agentUi.hint.dataset.kind = kind || "";
@@ -150,11 +152,18 @@ function forgetAgentToken() {
 }
 
 async function agentPost(payload) {
-  return readJson(await fetch("/api/agents", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": String(csrfToken || "") },
-    body: JSON.stringify(payload)
-  }));
+  let res;
+  try {
+    res = await fetch("/api/agents", {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(AGENT_WAIT),
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": String(csrfToken || "") },
+      body: JSON.stringify(payload)
+    });
+  } catch (_) {
+    throw new Error("No answer from the server. It may have been done all the same: look at the list before you try again.");
+  }
+  if (res.status === 401) throw new Error("Nothing was done: your sign-in has ended. Sign in again.");
+  return readJson(res);
 }
 
 /* ---- the list ---- */
@@ -207,7 +216,7 @@ function renderAgentAdmin() {
     const label = agentNode("span", { className: "agent-state", textContent: state });
     const item = agentNode("div", { className: "agent-admin-item" },
       agentNode("strong", { textContent: a.display }), label,
-      line(a.username + " \u00b7 " + (a.username.startsWith("agent-worker-") ? "worker" : "agent")),
+      line("@" + a.username + " \u00b7 " + (a.username.startsWith("agent-worker-") ? "worker" : "agent")),
       line("Rooms: " + a.newest.rooms.join(", ")),
       line("May: " + a.newest.scopes.map(function (s) { return AGENT_RIGHTS[s] || s; }).join(", ")));
     item.setAttribute("role", "listitem");
@@ -377,12 +386,13 @@ function hostedItem(h) {
   const preset = presetsOf(host).find(function (p) { return p.id === h.preset; });
   const item = agentNode("div", { className: "agent-admin-item" }, agentNode("strong", { textContent: String(h.display_name) }),
     agentNode("span", { className: "agent-state", textContent: state[1] }),
-    agentLine(name + " \u00b7 " + (preset ? String(preset.provider) + ", " + String(preset.label) : String(h.preset)) + " \u00b7 on " + (host ? String(host.name) : "?")),
+    agentLine("@" + name + " \u00b7 " + (preset ? String(preset.provider) + ", " + String(preset.label) : String(h.preset)) + " \u00b7 on " + (host ? String(host.name) : "?")),
     agentLine("Room: " + String(h.room) + " \u00b7 at most " + h.turns + (h.turns === 1 ? " answer" : " answers") + " a day" + (h.duty ? " \u00b7 also answers what names nobody" : "")));
   item.setAttribute("role", "listitem");
   item.dataset.agent = name;
   item.dataset.state = state[0];
   if (state[0] === "problem") item.append(agentLine(String(h.why || "It does not run."), true));
+  if (state[0] === "starting") item.append(agentLine("Its computer has not said yet that it runs. This takes about half a minute."));
   if (state[0] === "resting" && h.note) item.append(agentLine(String(h.note)));
   const off = h.disabled === true;
   item.append(agentNode("div", { className: "admin-actions" },
@@ -422,6 +432,7 @@ function hostedChoices(from) {
     + " What the room says to it goes to " + (ui.hostProvider.value || "the provider") + ".";
 }
 
+const AGENT_WAIT = 25000;
 let hostedFormFor = null, hostedWatch = 0;
 function closeHostedForm() {
   agentUi.hostForm.hidden = true;
@@ -479,9 +490,11 @@ async function watchHosted(name) {
     if (hostedWatch !== mine) return;
     try { await loadAgentAdmin(); } catch (_) { continue; }
     const h = agentAdminHosted.find(function (o) { return o.username === name; });
-    if (!h || h.disabled || hostedWatch !== mine) return;
+    if (hostedWatch !== mine) return;
+    if (!h) { agentSay(name + " is not in the list any more: it was removed.", "error"); return; }
+    if (h.disabled) { agentSay(name + " was stopped before it ran.", "error"); return; }
     const state = hostedState(h);
-    if (state[0] === "enabled") { agentSay(name + " is running in " + h.room + ". Write @" + name + " there to speak to it.", "success"); return; }
+    if (state[0] === "enabled") { agentSay(name + " is running in " + h.room + (h.display_name === name ? "" : ", where the list shows it as \u201c" + h.display_name + "\u201d") + ". Write @" + name + " there to speak to it.", "success"); return; }
     if (state[0] === "resting") { agentSay(name + " is started, and rests now: " + (h.note || state[1]) + ".", "success"); return; }
     if (state[0] === "problem") { agentSay(name + " does not run: " + h.why + ".", "error"); return; }
     if (state[0] === "offline") { agentSay(name + " starts when its computer is online again.", "error"); return; }

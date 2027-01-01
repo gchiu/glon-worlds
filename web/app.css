@@ -868,6 +868,7 @@
   .agent-item strong { flex: 0 1 auto; max-width: calc(100% - .85rem); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agent-state { margin-left: auto; font-size: .68rem; }
   .agent-more { flex: 0 0 100%; padding-left: .85rem; color: var(--muted); font-size: .66rem; overflow-wrap: anywhere; }
+  .agent-handle { flex: 0 0 100%; padding-left: .85rem; font-size: .7rem; overflow-wrap: anywhere; }
   .agent-item[data-state="available"] { --state: #6fd08c; }
   .agent-item[data-state="busy"] { --state: #8fd3ff; }
   .agent-item[data-state="scheduled"], .agent-item[data-state="paused"] { --state: #f0c36a; }
@@ -1022,7 +1023,7 @@
     #agents-panel h2 { font-size: .78rem; }
     #agents-count, .agent-state { font-size: .78rem; }
     .agent-item { font-size: .9rem; }
-    .agent-more, .agents-foot { font-size: .74rem; }
+    .agent-more, .agent-handle, .agents-foot { font-size: .74rem; }
     #agents-refresh { min-height: 2.5rem; padding: .3rem .7rem; font-size: .85rem; }
     #nav-account {
       display: flex;

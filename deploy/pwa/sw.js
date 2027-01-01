@@ -10,7 +10,7 @@
  */
 "use strict";
 
-const CACHE_VERSION = "w5.7-c-11";
+const CACHE_VERSION = "w5.7-c-12";
 const CACHE_NAME = "glon-worlds-static-" + CACHE_VERSION;
 const PRECACHE = [
   "/",

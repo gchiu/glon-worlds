@@ -83,6 +83,28 @@ def run(world, page, label, tap, place):
     if tap:
         small = page.evaluate("Array.from(document.querySelectorAll('#admin-panel-agents button')).filter(b => b.offsetParent && b.getBoundingClientRect().height < 36).map(b => b.textContent)")
         expect("%s: the buttons are high enough for a finger" % label, not small, small)
+    page.evaluate("loadAgents(true)"); page.wait_for_function("n => { const e = document.querySelector('.agent-item[data-agent=\"' + n + '\"] .agent-handle'); return e && e.textContent === '@' + n; }", arg=name)
+    expect("%s: the room's list shows the name that one writes, beside the display name" % label, "Helper <i>" in page.evaluate("n => document.querySelector('.agent-item[data-agent=\"' + n + '\"]').textContent", name))
+    # every way in which creating can fail says why
+    def make(n, before=None, after=None):
+        press("#hosted-create"); page.fill("#hosted-name", n); page.select_option("#hosted-provider", "Test"); page.select_option("#hosted-room", "lab"); page.fill("#hosted-turns", "3")
+        if before: page.route("**/api/agents", before)
+        press("#hosted-save")
+    post = lambda do: lambda r: do(r) if r.request.method == "POST" else r.continue_()
+    for part, do in {"the words of the server": lambda r: r.fulfill(status=400, content_type="application/json", body='{"error":"the words of the server"}'),
+                     "your sign-in has ended": lambda r: r.fulfill(status=401, content_type="application/json", body="{}"),
+                     "No answer from the server": lambda r: r.abort()}.items():
+        make("bad-" + label, post(do)); says(part, "error"); page.unroute("**/api/agents")
+        expect("%s: after that the form is still there, and can be sent again" % label, page.locator("#hosted-save").is_enabled() and page.input_value("#hosted-name") == "bad-" + label); press("#hosted-cancel")
+    page.evaluate("window.realTimeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => window.realTimeout(900)"); hung = []
+    make("bad-" + label, post(hung.append)); says("No answer from the server", "error"); page.unroute("**/api/agents"); page.evaluate("AbortSignal.timeout = window.realTimeout"); press("#hosted-cancel")
+    press("#hosted-create"); page.fill("#hosted-name", "broken-" + label); page.select_option("#hosted-provider", "Test"); page.select_option("#hosted-preset", "quick"); page.select_option("#hosted-room", "lab"); press("#hosted-save"); says("is created")
+    press("#admin-close"); page.wait_for_function("document.getElementById('admin-panel').hidden")
+    page.wait_for_function("n => document.getElementById('status').textContent.includes(n)", arg="agent-broken-%s does not run" % label, timeout=40000)
+    expect("%s: a failure is told although the management was closed: %s" % (label, page.inner_text("#status")), page.locator("#status").is_visible()); shot("closed")
+    if tap and not page.locator("#group-manage").is_visible(): page.locator("#nav-toggle").tap()
+    press("#group-manage"); page.wait_for_selector("#admin-panel:not([hidden])"); press("#admin-tab-agents"); page.wait_for_function("n => document.querySelector('.agent-admin-item[data-agent=\"' + n + '\"]')", arg="agent-broken-" + label)
+    expect("%s: and its line in the list keeps the reason" % label, card("agent-broken-" + label)[0] == "problem" and len(card("agent-broken-" + label)[1]) > 60, card("agent-broken-" + label)); act("Remove", "agent-broken-" + label); says("is removed")
     act("Remove", name); says("is removed"); expect("%s: removed: gone from the list of agents on computers" % label, not page.evaluate("agentAdminHosted.length"))
     act("Remove", "test computer"); says("is removed, with its agents")
     expect("%s: no error in the page" % label, not wrong, wrong)
@@ -104,7 +126,7 @@ def main():
                 except Exception:
                     print("skipped: no", engine); continue
                 import json
-                path = settings(world, place, world.agent("agent-asker", ["lab"])); config = json.loads(path.read_text()); first = config["presets"][0]
+                path = settings(world, place, world.agent("agent-asker", ["lab"])); config = json.loads(path.read_text()); config["max_agents"] = 1; first = config["presets"][0]
                 config["presets"][1]["label"], config["presets"][2]["label"] = "Gone", "Breaks"; config["presets"].insert(0, {**first, "id": "third", "label": "Third", "provider": "Other"}); path.write_text(json.dumps(config))
                 process = begin(path, place / "log"); until(lambda: world.carol.get("/api/agents")[1]["hosts"])
                 kind = {k: v for k, v in p.devices[device].items() if k != "default_browser_type"} if device else {"viewport": {"width": 1280, "height": 800}}

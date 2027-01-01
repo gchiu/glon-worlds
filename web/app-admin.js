@@ -1278,7 +1278,14 @@ function renderAgents(agents, lost) {
     const more = document.createElement("span");
     more.className = "agent-more";
     more.textContent = lost ? "the server was not reached" : agentDetails(a, state);
-    item.append(name, label, more);
+    item.append(name, label);
+    if (a.display_name && a.display_name !== a.username) {         /* what one writes to speak to it */
+      const handle = document.createElement("span");
+      handle.className = "agent-handle";
+      handle.textContent = "@" + a.username;
+      item.append(handle);
+    }
+    item.append(more);
     if (typeof a.ends_in_days === "number" && a.ends_in_days < 14) {
       const ends = document.createElement("span");
       ends.className = "agent-more agent-ends";
