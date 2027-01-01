@@ -331,6 +331,25 @@ def provider_of(agent):
     return PROVIDERS.get(found[0], found[0][:40]) if found else ""
 
 
+def family(pid):
+    """The processes that came from this one, as (pid, start time), on Linux; nothing elsewhere.  OpenCode puts its
+    server into a session of its own, where killing the group does not reach it."""
+    parents = {}
+    for stat in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rsplit(")", 1)[1].split()
+        except (OSError, IndexError):
+            continue                             # it has ended meanwhile
+        parents.setdefault(int(fields[1]), []).append((int(stat.parent.name), fields[19]))
+    found, look = set(), [pid]
+    while look:
+        for child in parents.get(look.pop(), ()):
+            if child not in found:
+                found.add(child)
+                look.append(child[0])
+    return found
+
+
 def ask_model(agent, folder, system, prompt, tick=lambda: None):
     """One question to one new process.  (text, tokens, dollars)  tick is called now and then while it works."""
     place = agent["prompt"]
@@ -349,23 +368,31 @@ def ask_model(agent, folder, system, prompt, tick=lambda: None):
     with open(folder / "errors.log", "w") as errors:
         process = subprocess.Popen(command, cwd=work, env=env, text=True, stdout=subprocess.PIPE, stderr=errors,
                                    stdin=subprocess.PIPE if place != "none" else subprocess.DEVNULL, start_new_session=True)
-        given, end = fill["{both}"] if place == "both" else prompt if place == "stdin" else None, time.monotonic() + agent["timeout"]
+        given, end, came = fill["{both}"] if place == "both" else prompt if place == "stdin" else None, time.monotonic() + agent["timeout"], set()
         try:
             while True:
                 try:
                     output, _ = process.communicate(given, max(0.01, min(BEAT, end - time.monotonic())))
                     break
                 except subprocess.TimeoutExpired:
+                    came |= family(process.pid)
                     if time.monotonic() >= end:
                         raise Failed("no answer in %d s" % agent["timeout"]) from None
                     given = None                 # it has it already; communicate goes on where it was
                     tick()
         finally:
             if process.returncode is None:       # too late, or the launcher is told to end: no model works on alone
+                came |= family(process.pid)
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                for child, started in came:
+                    try:                         # the number may belong to another process by now
+                        if pathlib.Path("/proc/%d/stat" % child).read_text().rsplit(")", 1)[1].split()[19] == started:
+                            os.kill(child, signal.SIGKILL)
+                    except (OSError, IndexError):
+                        pass
                 process.wait()
     try:
         text, tokens, dollars = READERS[agent["reads"]](output)

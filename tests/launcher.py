@@ -2,6 +2,8 @@
 
     python3 tests/launcher.py
 """
+import subprocess
+import shutil
 import datetime
 import importlib.util
 import json
@@ -243,6 +245,18 @@ def whole(world):
     expect("on an open date the agent is not held", launcher.held("agent-one")[0] != "closed hours", launcher.held("agent-one"))
     launcher.agents["agent-one"]["open_dates"] = []; launcher.agents["agent-one"]["closed_utc"] = []
     launcher.now = lambda: datetime.datetime.now(launcher.zone) + datetime.timedelta(days=1)
+
+    # A program that hangs, and has put a server into a session of its own, as OpenCode does.
+    hangs = pathlib.Path(tempfile.mkdtemp()); (hangs / "a").mkdir()
+    code = "import subprocess,sys,time; p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],start_new_session=True,stdout=subprocess.DEVNULL); open(%r,'w').write(str(p.pid)); time.sleep(60)" % str(hangs / "pid")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        L.ask_model({**L.AGENT, "command": [sys.executable, "-c", code], "prompt": "none", "reads": "claude", "timeout": 2}, hangs / "a", "s", "p"); late = ""
+    except L.Failed as e:
+        late = str(e)
+    time.sleep(.3); left = pathlib.Path("/proc/%s/stat" % (hangs / "pid").read_text())
+    expect("a model that hangs is ended with its server, and nothing else is", late.startswith("no answer in 2 s") and (not left.exists() or ") Z" in left.read_text()) and other.poll() is None, late)
+    other.kill(); other.wait(); shutil.rmtree(hangs)
 
     # A program that fails.
     said("FAIL")
