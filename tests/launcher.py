@@ -86,6 +86,15 @@ def rules():
     def at(day, hour, minute=0):
         end = L.closed_now(closed, datetime.datetime(2026, 12, day, hour, minute))
         return end and end.strftime("%H:%M")
+    utc = lambda month, day, hour: L.closed_now([["Mon-Fri", "01:00", "04:00"], ["Mon-Fri", "06:00", "10:00"]], datetime.datetime(2027, month, day, hour), ["2027-01-01", "2027-02-05"]) is None
+    expect("closed hours do not count on the open dates, and only there", [utc(1, 1, 1), utc(1, 1, 9), utc(2, 5, 7), utc(1, 4, 1), utc(2, 4, 7), utc(1, 8, 9), utc(1, 4, 5)] == [True, True, True, False, False, False, True])
+    bad = 0
+    for wrong in ("2027-01-01", ["2027-1-1"], ["2027-02-30"], ["01.01.2027"], [20270101], None):
+        try:
+            L.dates(wrong)
+        except ValueError:
+            bad += 1
+    expect("a mistyped open date is refused", bad == 6 and L.dates(["2027-01-01"]) and L.dates([]) == [])
     expect("closed hours", [at(28, 13, 59), at(28, 14), at(28, 16, 59), at(28, 17), at(28, 19), at(27, 15)] == [None, "17:00", "17:00", None, "23:00", None])
     expect("an answer is read", L.parse('Here: {"write": true, "reply_to": 5, "text": " x "}', {5}) == (5, "x"))
     expect("an unknown reply is dropped", L.parse('{"write": true, "reply_to": 9, "text": "x"}', {5}) == (None, "x"))
@@ -229,7 +238,10 @@ def whole(world):
     launcher.agents["agent-one"]["closed_utc"] = [["Mon", "13:00", "16:00"]]
     expect("closed hours are UTC, and the note is in the room's own time", launcher.held("agent-one") == ("closed hours", "not available until 05:00"),
            launcher.held("agent-one"))
-    launcher.agents["agent-one"]["closed_utc"] = []
+    today = launcher.now().astimezone(datetime.timezone.utc).strftime("%Y-%m-%d")
+    launcher.agents["agent-one"]["open_dates"] = [today]
+    expect("on an open date the agent is not held", launcher.held("agent-one")[0] != "closed hours", launcher.held("agent-one"))
+    launcher.agents["agent-one"]["open_dates"] = []; launcher.agents["agent-one"]["closed_utc"] = []
     launcher.now = lambda: datetime.datetime.now(launcher.zone) + datetime.timedelta(days=1)
 
     # A program that fails.

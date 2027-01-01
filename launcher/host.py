@@ -37,7 +37,7 @@ import launcher
 from launcher import log
 
 DEFAULTS = {"every": 15, "zone": "UTC", "subject": "software", "min_free_mb": 500, "max_agents": 4, "launcher": {}}
-OF_PRESET = {"id", "label", "command", "prompt", "reads", "env", "closed_utc", "turns", "tokens", "dollars", "messages", "pause", "timeout", "provider"}
+OF_PRESET = {"id", "label", "command", "prompt", "reads", "env", "closed_utc", "open_dates", "turns", "tokens", "dollars", "messages", "pause", "timeout", "provider"}
 WEEK = 7 * 86400
 
 
@@ -71,6 +71,7 @@ class Host:
             if set(one) - OF_PRESET or not re.fullmatch(r"[a-z0-9-]{1,32}", one.get("id", "")) or one["id"] in self.presets or not one.get("command") or one.get("reads") not in launcher.READERS:
                 raise SystemExit("the preset %r needs id, label, command and reads, and has only known settings" % one.get("id"))
             self.presets[one["id"]] = {**launcher.AGENT, **one}
+            launcher.dates(self.presets[one["id"]]["open_dates"])
         self.children, self.states, self.fails, self.told = {}, {}, {}, (None, 0)
 
     # -- the server

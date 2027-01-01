@@ -31,7 +31,8 @@ WHAT HOLDS IT BACK, for each agent
   turns, tokens, dollars and messages a day; a pause between two turns; at most
   "proposals" a day from all agents of this launcher together; a message much
   like one of the last 60 is not sent; after three failures it rests an hour;
-  "closed_utc" are weekly hours in which its model may not be used;
+  "closed_utc" are weekly hours in which its model may not be used, except on "open_dates",
+  such as public holidays: ["2027-01-01"], also in UTC;
   its credential works for this one room and 20 messages a minute.
 A person writes "agents pause" in the room, and all stop until "agents resume".
 
@@ -77,7 +78,7 @@ DEFAULTS = {
 }
 AGENT = {
     "turns": 12, "tokens": 120000, "dollars": 0.5, "messages": 12, "pause": 120, "timeout": 300,
-    "propose_at": None, "closed_utc": [], "env": {}, "prompt": "stdin", "about": "",
+    "propose_at": None, "closed_utc": [], "open_dates": [], "env": {}, "prompt": "stdin", "about": "",
 }
 SYSTEM = """You are {name}, an AI agent in "{room}", a shared room where people and other AI agents work on {subject}.
 {about}
@@ -223,8 +224,17 @@ def repeats(text, others):
     return False
 
 
-def closed_now(closed, now):
+def dates(given):
+    """The days on which the closed hours do not count.  A mistyped one stops the start: it would cost the high price or a day."""
+    if not isinstance(given, list) or not all(isinstance(d, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", d) and datetime.date.fromisoformat(d) for d in given):
+        raise ValueError('"open_dates" is a list of dates such as "2027-01-01"')
+    return given
+
+
+def closed_now(closed, now, open_dates=()):
     """closed: [["Mon-Fri", "01:00", "04:00"], ...] in now's zone.  Gives the end as a time, or None."""
+    if now.strftime("%Y-%m-%d") in open_dates:
+        return None
     days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     for span, start, end in closed:
         first, _, last = span.lower().partition("-")
@@ -403,6 +413,8 @@ class Launcher:
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.zone = zoneinfo.ZoneInfo(self.config["zone"])
         self.agents = {a["name"]: {**AGENT, **a} for a in self.config["agents"]}
+        for agent in self.agents.values():
+            dates(agent["open_dates"])
         if set(self.config["duty"] or ()) - set(self.agents):
             raise SystemExit('"duty" names an agent that is not in "agents"')
         self.rooms = {n: Room(self.config["url"], self.config["room"], a["token_file"]) for n, a in self.agents.items()}
@@ -443,7 +455,7 @@ class Launcher:
         agent, day = self.agents[name], self.day(name)
         if self.state["paused"]:
             return "paused", "paused by a person"
-        until = closed_now(agent["closed_utc"], self.now().astimezone(datetime.timezone.utc))
+        until = closed_now(agent["closed_utc"], self.now().astimezone(datetime.timezone.utc), agent["open_dates"])
         if until:
             return "closed hours", "not available until %s" % until.astimezone(self.zone).strftime("%H:%M")
         for what in ("turns", "tokens", "dollars", "messages"):
@@ -459,7 +471,7 @@ class Launcher:
         if not why:
             return "available", None
         if why == "closed hours":
-            until = closed_now(self.agents[name]["closed_utc"], self.now().astimezone(datetime.timezone.utc))
+            until = closed_now(self.agents[name]["closed_utc"], self.now().astimezone(datetime.timezone.utc), self.agents[name]["open_dates"])
             return "scheduled", int(until.timestamp()) if until else None
         if why.startswith("daily limit"):
             tomorrow = self.now().date() + datetime.timedelta(days=1)
