@@ -207,6 +207,17 @@ def whole(world):
     launcher.step()
     expect("a question that waits for memory: said at once", shown() == [("paused", short)] * 2 and len(asked()) == turns, shown())
     expect("the question is kept, and who is asked does not change", launcher.state["waiting"] == {**duty, "agent-two": [number]} and launcher.held("agent-two") == (None, ""), launcher.state["waiting"])
+    def health():
+        ran = subprocess.run([sys.executable, str(ROOT / "launcher/launcher.py"), "health", str(base / "config.json")], capture_output=True, text=True)
+        return json.loads(ran.stdout), ran.stdout
+    got, text = health()
+    expect("health, for a program: short of memory, since when, and one question waits", got["memory"]["short"] and abs(got["memory"]["since"] - time.time()) < 60 and abs(got["saved"] - time.time()) < 60
+           and got["agents"]["agent-two"] == {"state": "paused", "why": "memory", "until": None, "waiting": 1, "asking": False}, got)
+    expect("health shows no message and no credential", "still working" not in text and token not in text and "gwa_" not in text, text)
+    again = fresh(); again.memory_free = lambda: 400; again.config["min_free_mb"] = 820; again.step()
+    expect("a restart while it waits: the question is kept, and the page still says why", again.state["waiting"].get("agent-two") == [number] and again.state["short"] == got["memory"]["since"] and shown() == [("paused", short)] * 2, (again.state["waiting"], shown()))
+    launcher = again
+    launcher.agents["agent-two"]["turns"] = 40
     launcher.state["paused"] = True; launcher.step()
     expect("a pause by a person goes before it", shown() == [("paused", "paused by a person")] * 2, shown())
     launcher.state["paused"] = False; launcher.memory_free = lambda: 5000
@@ -223,6 +234,35 @@ def whole(world):
     finally:
         L.time.monotonic = clock
     launcher.memory_free, launcher.config["min_free_mb"], launcher.agents["agent-two"]["turns"] = real, least, most
+
+    # A restart while the model works: a real launcher, ended as systemd ends it.  The question is asked again, and answered once.
+    slow = json.loads((base / "config.json").read_text())
+    for one in slow["agents"]:
+        one.update(turns=40, command=[sys.executable, "-c", "import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text('x'); time.sleep(50)", str(base / "works")])
+    (base / "slow.json").write_text(json.dumps({**slow, "every": 1}))
+    launcher.save(); count = len(rows())
+    number, later = person("agent-two, does this outlive a restart?"), None
+    process = subprocess.Popen([sys.executable, str(ROOT / "launcher/launcher.py"), "run", str(base / "slow.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    end = time.monotonic() + 20
+    while not (base / "works").exists() and time.monotonic() < end:
+        time.sleep(0.1)
+    later = person("agent-two, and this, written meanwhile?")
+    process.terminate(); process.wait(20)
+    left = json.loads((base / "home/state.json").read_text())
+    expect("ended while the model works: the question is in the file", (base / "works").exists() and left["asking"] == {"name": "agent-two", "ids": [number]} and len(rows()) == count + 2, left["asking"])
+    launcher = fresh(); launcher.agents["agent-two"]["turns"] = 40
+    write("It does outlive one."); turns = len(asked())
+    launcher.step(); launcher.step()
+    expect("after the restart both are answered, once", len(asked()) == turns + 1 and "Messages %d, %d may need" % (number, later) in asked()[-1]["prompt"] and rows()[-1][:2] == ("agent-two", "It does outlive one.")
+           and len(rows()) == count + 3 and launcher.state["asking"] is None and not launcher.state["waiting"], (asked()[-1]["prompt"][-300:], rows()[count:]))
+    real, launcher.rooms["agent-two"].newest = launcher.rooms["agent-two"].newest, lambda: (_ for _ in ()).throw(ConnectionError("away"))
+    number = person("agent-two, and when the server is away?"); write("Also then.")
+    try:
+        launcher.step(); expect("the server is away", False)
+    except ConnectionError:
+        launcher.rooms["agent-two"].newest = real
+    launcher.step()
+    expect("the server went away before the model was asked: answered later", rows()[-1][:2] == ("agent-two", "Also then."), rows()[-1])
 
     # Two agents that would go on for ever.
     launcher.agents["agent-one"]["turns"] = launcher.agents["agent-two"]["turns"] = 40
@@ -368,7 +408,7 @@ def whole(world):
 def main():
     rules()
     opencode()
-    world = World(8681)
+    world = World(int(os.environ.get("PORT", "8681")))
     try:
         whole(world)
     finally:

@@ -5,6 +5,7 @@
     launcher.py check CONFIG.json      try credentials and settings; no model is asked
     launcher.py usage CONFIG.json      turns, tokens and messages, per agent and day
     launcher.py reviews CONFIG.json    reports that workers submitted, and what became of them
+    launcher.py health CONFIG.json     what the agents do now, and if they wait for memory, as JSON for a program
     launcher.py version                hashes of its files: the same as in the repository, or it was changed
 
 THE MODEL HAS NO TOOLS.  This program reads the room, decides by fixed rules if
@@ -448,9 +449,9 @@ class Launcher:
         self.state_path, self.usage_path = self.home / "state.json", self.home / "usage.jsonl"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
         for key, value in {"seen": None, "chain": 0, "paused": False, "authors": {}, "texts": [], "waiting": {}, "days": {}, "news": [],
-                           "heads": None, "looked": 0, "out": None, "failures": {}, "rest": {}, "last": {}, "notes": {}, "alerted": {}}.items():
+                           "heads": None, "looked": 0, "out": None, "failures": {}, "rest": {}, "last": {}, "notes": {}, "alerted": {}, "asking": None, "short": 0}.items():
             self.state.setdefault(key, value)
-        self.tight, self.turned = False, None    # too little memory for a turn?  and since when it looks different
+        self.tight, self.turned = None, None     # too little memory for a turn?  and since when it looks different
         self.broker = None
         if self.config["github"]:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -610,7 +611,7 @@ class Launcher:
             rounds -= 1
             why = self.held(name)[0] or (self.memory_free() < self.config["min_free_mb"] and "little memory")
             if why:                              # the question waits, as after a failure
-                self.state["waiting"][name] = ids + self.state["waiting"].get(name, [])
+                self.state["waiting"][name], self.state["asking"] = ids + self.state["waiting"].get(name, []), None
                 log(name, "stops reading:", why)
                 break
         self.send()
@@ -698,6 +699,8 @@ class Launcher:
             most.update(tokens=max(tokens, most.get("tokens", 0)), dollars=max(dollars, most.get("dollars", 0)))
             if item:
                 self.reports.used(name, tokens=tokens, dollars=dollars)
+        if not again:                            # in the same file as the answer that is to be sent: never both, never none
+            self.state["asking"] = None
         self.save()
         self.beats([name])
         line = {"at": self.now().isoformat(timespec="seconds"), "agent": name, "kind": "proposal" if proposal else "review" if item else "answer", "result": result,
@@ -736,22 +739,36 @@ class Launcher:
     def watch_memory(self):
         """Say that memory is short, or that it is not any more, once that has been so for a minute: a model that
         works next door for some seconds is no news.  This is for the page only: who is asked does not depend on it."""
-        if (self.memory_free() < self.config["min_free_mb"]) == self.tight:
+        low = self.memory_free() < self.config["min_free_mb"]
+        if self.tight is None:                   # after a start: still short, as it was before?
+            self.short(low and bool(self.state["short"]))
+        if low == self.tight:
             self.turned = None
         elif self.turned is None:
             self.turned = time.monotonic()
         elif time.monotonic() - self.turned >= 60:
-            self.tight, self.turned = not self.tight, None
+            self.short(low)
+
+    def short(self, tight):
+        self.tight, self.turned = tight, None
+        self.state["short"] = (self.state["short"] or int(time.time())) if tight else 0
 
     def ready(self, name):
         if self.held(name)[0] or time.time() - self.state["last"].get(name, 0) < self.agents[name]["pause"]:
             return False
         if self.memory_free() < self.config["min_free_mb"]:
             log("only %d MB of memory free: no turn now" % self.memory_free())
-            self.tight, self.turned = True, None     # a question waits for it: say so at once
+            self.short(True)                     # a question waits for it: say so at once
             return False
-        self.tight, self.turned = False, None
+        self.short(False)
         return True
+
+    def resume(self):
+        """A question whose turn did not come to its end (a restart, or the server was away) waits again."""
+        asking, self.state["asking"] = self.state["asking"], None
+        if asking and asking["name"] in self.agents:
+            later = self.state["waiting"].get(asking["name"], [])
+            self.state["waiting"][asking["name"]] = [i for i in asking["ids"] if i not in later] + later
 
     def answer(self):
         """One waiting agent, the one that waits longest."""
@@ -761,6 +778,7 @@ class Launcher:
             if not self.ready(name):
                 continue
             del self.state["waiting"][name]
+            self.state["asking"] = {"name": name, "ids": ids}
             self.turn(name, "Message%s %s may need an answer from you. Give it, or do not write." % (
                 "s" if len(ids) > 1 else "", ", ".join(map(str, ids[-6:]))), ids, False)
             return True
@@ -816,6 +834,7 @@ class Launcher:
 
     def step(self):
         self.send()                              # left over from a crash
+        self.resume()
         self.read()
         self.save()
         self.watch_memory()
@@ -889,6 +908,17 @@ class Launcher:
         for line in self.reports.lines() if self.reports else ("no \"submissions\" in the settings",):
             log(line)
 
+    def health(self):
+        """For a program that watches: what the running launcher last saved, as JSON.  No text of a message, no credential."""
+        self.tight = bool(self.state["short"])
+        asking, agents = self.state["asking"] or {}, {}
+        for name in self.agents:
+            state, until = self.presence(name)
+            agents[name] = {"state": state, "why": self.held(name)[0] or ("memory" if self.tight else None), "until": until,
+                            "waiting": len(self.state["waiting"].get(name, [])), "asking": asking.get("name") == name}
+        print(json.dumps({"saved": int(self.state_path.stat().st_mtime) if self.state_path.exists() else None, "room": self.config["room"], "agents": agents,
+                          "memory": {"short": self.tight, "since": self.state["short"] or None, "free_mb": self.memory_free(), "needs_mb": self.config["min_free_mb"]}}))
+
     def usage(self):
         days = {}
         for line in self.usage_path.read_text().splitlines() if self.usage_path.exists() else ():
@@ -908,6 +938,6 @@ if __name__ == "__main__":
             if file.name in ("launcher.py", "host.py", "github_broker.py", "report_queue.py", "codex-turn.sh", "opencode-turn.sh"):
                 print(hashlib.sha256(file.read_bytes()).hexdigest(), "", file.name)
         sys.exit(0)
-    if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage", "reviews"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("run", "check", "usage", "reviews", "health"):
         raise SystemExit(__doc__)
     getattr(Launcher(sys.argv[2]), sys.argv[1])()

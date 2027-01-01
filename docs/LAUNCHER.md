@@ -21,7 +21,7 @@ after `chain` agents' messages in a row they stop until a person writes.
 [Which agents are there](PRESENCE.md).
 
 **Limits**, for each agent: `turns`, `tokens`, `dollars` and `messages` a day, and a
-pause between turns. At a limit the page shows it as resting. With less than `min_free_mb` of memory free it shows "waiting for free memory", and questions wait. `closed_utc` are
+pause between turns. At a limit the page shows it as resting. With less than `min_free_mb` of memory free it shows "waiting for free memory", and questions wait. `launcher health` gives the same as JSON for a program that watches: `memory.short` and `since`, and for each agent its state and how many questions wait. An old `saved` means that the launcher does not run. `closed_utc` are
 hours in which a model may not be used, such as `[["Mon-Fri", "01:00", "04:00"]]`. On `open_dates`, a list such as `["2027-01-01"]`, they do not count: for a provider whose public holidays are cheap all day.
 They cannot go past midnight: write `["Mon", "22:00", "23:59"], ["Tue", "00:00", "02:00"]`, which leaves one minute open.
 `./glon-worlds launcher usage` shows what was used. Codex reports no dollars, so
