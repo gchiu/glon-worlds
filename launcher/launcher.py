@@ -450,6 +450,7 @@ class Launcher:
         for key, value in {"seen": None, "chain": 0, "paused": False, "authors": {}, "texts": [], "waiting": {}, "days": {}, "news": [],
                            "heads": None, "looked": 0, "out": None, "failures": {}, "rest": {}, "last": {}, "notes": {}, "alerted": {}}.items():
             self.state.setdefault(key, value)
+        self.tight, self.turned = False, None    # too little memory for a turn?  and since when it looks different
         self.broker = None
         if self.config["github"]:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -496,7 +497,7 @@ class Launcher:
         """(state, when it ends or None) for the page, while no model works for this agent"""
         why = self.held(name)[0]
         if not why:
-            return "available", None
+            return "paused" if self.tight else "available", None
         if why == "closed hours":
             until = closed_now(self.agents[name]["closed_utc"], self.now().astimezone(datetime.timezone.utc), self.agents[name]["open_dates"])
             return "scheduled", int(until.timestamp()) if until else None
@@ -519,7 +520,7 @@ class Launcher:
             return False
 
     def note(self, name):
-        note = self.held(name)[1]
+        note = self.held(name)[1] or (self.tight and "waiting for free memory on its computer" or "")
         if self.state["notes"].get(name) != note:
             self.rooms[name].call("set_status", note=note)
             self.state["notes"][name] = note
@@ -732,12 +733,24 @@ class Launcher:
         except (OSError, TypeError):
             return 10 ** 6
 
+    def watch_memory(self):
+        """Say that memory is short, or that it is not any more, once that has been so for a minute: a model that
+        works next door for some seconds is no news.  This is for the page only: who is asked does not depend on it."""
+        if (self.memory_free() < self.config["min_free_mb"]) == self.tight:
+            self.turned = None
+        elif self.turned is None:
+            self.turned = time.monotonic()
+        elif time.monotonic() - self.turned >= 60:
+            self.tight, self.turned = not self.tight, None
+
     def ready(self, name):
         if self.held(name)[0] or time.time() - self.state["last"].get(name, 0) < self.agents[name]["pause"]:
             return False
         if self.memory_free() < self.config["min_free_mb"]:
             log("only %d MB of memory free: no turn now" % self.memory_free())
+            self.tight, self.turned = True, None     # a question waits for it: say so at once
             return False
+        self.tight, self.turned = False, None
         return True
 
     def answer(self):
@@ -805,6 +818,7 @@ class Launcher:
         self.send()                              # left over from a crash
         self.read()
         self.save()
+        self.watch_memory()
         for name in self.agents:                 # each uses its own credential, so each is seen
             self.state["notes"].setdefault(name, None)
             self.note(name)
@@ -815,7 +829,12 @@ class Launcher:
             if self.reports:
                 self.reports.resolve()
                 self.save()
+            tight = self.tight
             self.answer() or self.work() or self.propose()
+            if self.tight != tight:              # it was noticed just now, or is over
+                for name in self.agents:
+                    self.note(name)
+                    self.beat(name)
         self.save()
 
     def run(self):

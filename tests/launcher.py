@@ -191,6 +191,39 @@ def whole(world):
     launcher.step()
     expect("silence is an answer", len(rows()) == count + 2)
 
+    # Too little memory for a turn: the question waits, and the page says why.  The server keeps and shows it.
+    short = "waiting for free memory on its computer"
+    shown = lambda: [(a["state"], a["note"] or "") for a in sorted(world.alice.get("/api/messages?after=0&agents=all")[1]["agents"], key=lambda a: a["username"])
+                     if a["username"] in ("agent-one", "agent-two")]
+    real, clock, late = launcher.memory_free, time.monotonic, [0]
+    least, launcher.config["min_free_mb"] = launcher.config["min_free_mb"], 820
+    most, launcher.agents["agent-two"]["turns"] = launcher.agents["agent-two"]["turns"], 40
+    launcher.memory_free = lambda: 400
+    launcher.step()
+    expect("memory short for a moment is no news", shown() == [("available", "")] * 2, shown())
+    turns, count, duty = len(asked()), len(rows()), dict(launcher.state["waiting"])
+    write("Yes, still working.")
+    number = person("agent-two, are you still working?")
+    launcher.step()
+    expect("a question that waits for memory: said at once", shown() == [("paused", short)] * 2 and len(asked()) == turns, shown())
+    expect("the question is kept, and who is asked does not change", launcher.state["waiting"] == {**duty, "agent-two": [number]} and launcher.held("agent-two") == (None, ""), launcher.state["waiting"])
+    launcher.state["paused"] = True; launcher.step()
+    expect("a pause by a person goes before it", shown() == [("paused", "paused by a person")] * 2, shown())
+    launcher.state["paused"] = False; launcher.memory_free = lambda: 5000
+    launcher.step()
+    expect("memory is free: the answer, and available at once", rows()[-1][:2] == ("agent-two", "Yes, still working.") and len(asked()) == turns + 1 and shown() == [("available", "")] * 2, (rows()[-1], shown()))
+    L.time.monotonic = lambda: clock() + late[0]
+    try:
+        launcher.memory_free = lambda: 400
+        launcher.step(); late[0] = 61; launcher.step()
+        expect("short for a minute, and no question: said too", shown() == [("paused", short)] * 2, shown())
+        launcher.memory_free = lambda: 5000
+        launcher.step(); first = shown(); late[0] = 122; launcher.step()
+        expect("free for a minute: available", first == [("paused", short)] * 2 and shown() == [("available", "")] * 2, (first, shown()))
+    finally:
+        L.time.monotonic = clock
+    launcher.memory_free, launcher.config["min_free_mb"], launcher.agents["agent-two"]["turns"] = real, least, most
+
     # Two agents that would go on for ever.
     launcher.agents["agent-one"]["turns"] = launcher.agents["agent-two"]["turns"] = 40
     person("@agent-one start please")

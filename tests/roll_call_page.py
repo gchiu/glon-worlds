@@ -88,15 +88,16 @@ def main():
             beat("agent-two", "available", "Anthropic")
             beat("agent-one", "stopped", "Anthropic")
             beat("agent-deepseek", "available", "DeepSeek")
-            agents["agent-codex"].call("set_status", note="paused by a person")
+            agents["agent-codex"].call("set_status", note="waiting for free memory on its computer")
             beat("agent-codex", "paused", "<img src=x onerror=alert(1)>")
             for page in pages:
                 page.click("#agents-refresh")
                 page.wait_for_function("document.querySelector('[data-agent=agent-one]').dataset.state === 'offline'")
             now = read(alice)
             expect("changes are seen in both", now == read(carol) == {**want, "agent-two": "Available", "agent-one": "Offline", "agent-deepseek": "Available", "agent-codex": "Paused"}, now)
+            shot(alice, "4-reasons", "#agents-panel")
             text = alice.evaluate(READ)["agent-codex"][1]
-            expect("what an agent says is text, never part of the page", "<img src=x" in text and "paused by a person" in text and alice.locator("#agents-panel img").count() == 0, text)
+            expect("what an agent says is text, never part of the page", "<img src=x" in text and "waiting for free memory" in text and alice.locator("#agents-panel img").count() == 0, text)
 
             alice.click('.group-item[data-slug="general"]')
             alice.wait_for_function("document.getElementById('group').textContent.toLowerCase() === 'general'")

@@ -203,6 +203,7 @@ def host(world):
             world.db("UPDATE agent_tokens SET expires_at=strftime('%s','now')+86400 WHERE token_hash=?", sha(first))
             expect("a credential is renewed before it ends", until(lambda: token.exists() and token.read_text() != first and state("agent-h2") == ("running", "")) and world.db("SELECT revoked_at IS NOT NULL FROM agent_tokens WHERE token_hash=?", sha(first)) == [(1,)])
             token.write_text("gwa_" + "0" * 64); expect("a damaged one is made anew", until(lambda: token.read_text() != "gwa_" + "0" * 64 and state("agent-h2") == ("running", "")))
+            until(lambda: len(alive()) == 2)         # the new credential has started it again
             world.stop(); time.sleep(3); running = len(alive()); world.start()
             expect("without the server the agents wait, and go on after it", running == 2 and until(lambda: state("agent-h2") == ("running", "") and len(alive()) == 2, 40), (running, log.read_text()[-600:]))
 
